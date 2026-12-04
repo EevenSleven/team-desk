@@ -18,10 +18,23 @@ import {
   Pin,
   Check,
   ChevronRight,
+  ListFilter,
 } from 'lucide-vue-next'
 import { bundledProject, cloud, clearConnection } from './cloud'
 import { useDesk, message } from './store'
-import { visible, grouped, showUrgentLight, statusNames, type View, type Ticket } from './domain'
+import {
+  visible,
+  grouped,
+  showUrgentLight,
+  statusNames,
+  cardMeta,
+  isOverdue,
+  personName,
+  type Grouping,
+  type Status,
+  type View,
+  type Ticket,
+} from './domain'
 import {
   native,
   mini,
@@ -51,7 +64,12 @@ function resetConnection() {
   location.reload()
 }
 const view = ref<View>('all'),
-  search = ref('')
+  search = ref(''),
+  grouping = ref<Grouping>('author'),
+  statusFilter = ref<Status | ''>(''),
+  assigneeFilter = ref(''),
+  urgentOnly = ref(false),
+  filtersOpen = ref(false)
 type Panel = 'edit' | 'spaces' | 'connect' | ''
 const panel = ref<Panel>('')
 const page = ref<'board' | 'settings' | 'management'>('board')
@@ -63,15 +81,30 @@ const tabs = [
   { id: 'archive', label: '已归档', icon: Archive },
 ] as const
 const title = computed(() => tabs.find((tab) => tab.id === view.value)?.label)
-const rows = computed(() => visible(desk.board.requests, view.value, desk.user, search.value))
+const activeMembers = computed(() => desk.board.members.filter((member) => !member.left_at))
+const rows = computed(() =>
+  visible(desk.board.requests, view.value, desk.user, search.value, {
+    status: statusFilter.value,
+    assignee: assigneeFilter.value,
+    urgent: urgentOnly.value,
+  }),
+)
 const groups = computed(() =>
-  grouped(rows.value, desk.board.members, view.value === 'all' && !search.value.trim()),
+  grouped(
+    rows.value,
+    desk.board.members,
+    view.value === 'all' &&
+      !search.value.trim() &&
+      !statusFilter.value &&
+      !assigneeFilter.value &&
+      !urgentOnly.value,
+    grouping.value,
+  ),
 )
 const spaceName = computed(
   () => desk.spaces.find((space) => space.id === desk.active)?.name ?? '工作空间',
 )
-const memberName = (id: string | null) =>
-  desk.board.members.find((person) => person.user_id === id)?.display_name ?? '待指派'
+const memberName = (id: string | null) => personName(desk.board.members, id)
 const count = (value: View) => visible(desk.board.requests, value, desk.user).length
 const color = (id: string) =>
   'tone' +
@@ -157,6 +190,11 @@ watch(
     search.value = ''
     page.value = 'board'
     view.value = 'all'
+    grouping.value = 'author'
+    statusFilter.value = ''
+    assigneeFilter.value = ''
+    urgentOnly.value = false
+    filtersOpen.value = false
   },
 )
 </script>
@@ -234,6 +272,14 @@ watch(
             @click="action(togglePin)"
           >
             <Pin :size="16" /></button
+          ><button
+            class="icon narrow"
+            :class="{ on: filtersOpen || statusFilter || assigneeFilter || urgentOnly }"
+            aria-label="筛选需求"
+            title="筛选需求"
+            @click="filtersOpen = !filtersOpen"
+          >
+            <ListFilter :size="16" /></button
           ><button
             v-if="desk.active"
             class="icon narrow"
@@ -330,6 +376,10 @@ watch(
           设置项目连接
         </button>
       </section>
+      <section v-else-if="desk.leftMessage && !desk.active" class="gate">
+        <h1>已离开空间</h1>
+        <p>{{ desk.leftMessage }}</p>
+      </section>
       <section v-else-if="!desk.active" class="gate">
         <h1>进入工作空间</h1>
         <p>如果你收到了邀请，请确认当前邮箱与受邀邮箱一致；创建团队的人可以在这里新建空间。</p>
@@ -356,7 +406,40 @@ watch(
           </div>
         </div>
         <div class="toolbar">
-          <div class="group-label"><UsersRound :size="16" />按提出人分组</div>
+          <div class="filters" :class="{ open: filtersOpen }">
+            <label
+              >分组<select v-model="grouping" aria-label="分组方式">
+                <option value="author">提出人</option>
+                <option value="assignee">处理人</option>
+                <option value="status">状态</option>
+              </select></label
+            >
+            <label
+              >状态<select v-model="statusFilter" aria-label="筛选状态">
+                <option value="">全部状态</option>
+                <option v-for="(name, key) in statusNames" :key="key" :value="key">
+                  {{ name }}
+                </option>
+              </select></label
+            >
+            <label
+              >处理人<select v-model="assigneeFilter" aria-label="筛选处理人">
+                <option value="">全部处理人</option>
+                <option value="none">待指派</option>
+                <option
+                  v-for="member in activeMembers"
+                  :key="member.user_id"
+                  :value="member.user_id"
+                >
+                  {{ member.display_name }}
+                </option>
+              </select></label
+            >
+            <label class="privacy-choice"
+              ><input type="checkbox" v-model="urgentOnly" />仅紧急</label
+            >
+            <button type="button" class="narrow" @click="filtersOpen = false">完成筛选</button>
+          </div>
           <select class="mobile-tabs" v-model="view" aria-label="需求视图">
             <option v-for="tab in tabs" :key="tab.id" :value="tab.id">
               {{ tab.label }} ({{ count(tab.id) }})
@@ -376,23 +459,30 @@ watch(
           </div>
         </div>
         <div class="group-grid">
-          <div class="group" v-for="group in groups" :key="group.member.user_id">
+          <div class="group" v-for="group in groups" :key="group.key">
             <div class="group-head">
-              <span class="avatar" :class="color(group.member.user_id)">{{
-                group.member.display_name[0]
+              <span v-if="group.user_id" class="avatar" :class="color(group.user_id)">{{
+                group.title[0]
               }}</span>
-              <h2>{{ group.member.display_name }}</h2>
-              <span v-if="group.member.user_id === desk.user" class="self">我</span
+              <h2>{{ group.title }}</h2>
+              <span v-if="group.left" class="left-mark">已离开</span>
+              <span v-if="group.user_id === desk.user" class="self">我</span
               ><small>{{ group.rows.length }} 项</small>
             </div>
             <div
               class="group-list"
-              :aria-label="group.member.display_name + '的需求清单'"
+              :aria-label="group.title + '的需求清单'"
               role="region"
               tabindex="0"
             >
               <p v-if="!group.rows.length" class="group-empty">暂无需求</p>
-              <button v-for="row in group.rows" :key="row.id" class="ticket" @click="edit(row)">
+              <button
+                v-for="row in group.rows"
+                :key="row.id"
+                class="ticket"
+                :class="{ overdue: isOverdue(row) }"
+                @click="edit(row)"
+              >
                 <span class="status-icon" :class="row.status"
                   ><Check v-if="row.status === 'done'" :size="14" /><CircleDot
                     v-else-if="row.status === 'doing'"
@@ -407,7 +497,7 @@ watch(
                 ><span class="ticket-text"
                   ><strong>{{ row.title }}</strong
                   ><small
-                    >处理人 · {{ memberName(row.assignee_id)
+                    >{{ cardMeta(row) }} · 处理人 · {{ memberName(row.assignee_id)
                     }}<template v-if="row.description"> ｜ {{ row.description }}</template></small
                   ></span
                 ><span
@@ -416,6 +506,7 @@ watch(
                   title="仅提出人和当前处理人可见"
                   aria-label="私密需求"
                   ><LockKeyhole :size="15" /></span
+                ><span v-if="isOverdue(row)" class="pill overdue">逾期</span
                 ><span class="pill" :class="row.status">{{ statusNames[row.status] }}</span>
               </button>
             </div>

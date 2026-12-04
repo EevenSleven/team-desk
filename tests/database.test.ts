@@ -78,6 +78,30 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
         'utf8',
       ),
     )
+    await db.exec(`
+      create schema if not exists storage;
+      create table storage.buckets (
+        id text primary key,
+        name text not null,
+        public boolean default false,
+        file_size_limit bigint,
+        allowed_mime_types text[]
+      );
+      create table storage.objects (
+        id uuid primary key default gen_random_uuid(),
+        bucket_id text,
+        name text
+      );
+      alter table storage.objects enable row level security;
+      alter table storage.buckets enable row level security;
+      grant usage on schema storage to authenticated;
+    `)
+    await db.exec(
+      await readFile(
+        new URL('../supabase/migrations/202612040003_collaboration.sql', import.meta.url),
+        'utf8',
+      ),
+    )
   }, 30000)
   afterAll(async () => {
     await db?.close()
@@ -101,7 +125,16 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
       title: 'First',
       is_private: false,
       is_urgent: false,
+      due_on: null,
       version: 1,
+    })
+    expect(new Date(prior.requests[0].created_at).toISOString()).toBe(
+      new Date(prior.requests[0].updated_at).toISOString(),
+    )
+    expect(
+      prior.events.find((event: { request_id: string }) => event.request_id === ticket).changes,
+    ).toEqual({
+      latest: true,
     })
   })
   it('renames only the signed-in account across existing and future memberships', async () => {
@@ -371,5 +404,132 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
     await expect(
       db.query("select public.invite_by_email($1,'two@example.test')", [team]),
     ).rejects.toThrow()
+  })
+  it('records dates and history, keeps requests when members leave, and hides private discussion', async () => {
+    await asUser(0)
+    const team = await scalar("select public.create_workspace('Collaboration')")
+    const currentCode = () => scalar('select public.workspace_invite_code($1)', [team])
+    const first = await currentCode()
+    await asUser(1)
+    expect(await scalar('select public.accept_invite($1)', [first.code])).toBe(team)
+    await asUser(0)
+    await db.query("select public.invite_by_email($1,'three@example.test')", [team])
+    await asUser(2)
+    expect(await scalar('select public.claim_email_invitations()')).toBe(team)
+    await asUser(1)
+    const shared = await scalar(
+      "insert into public.requests(workspace_id,title,assignee_id,due_on) values($1,'带截止日期',$2,'2026-12-20') returning id",
+      [team, users[2]],
+    )
+    const secret = await scalar(
+      "insert into public.requests(workspace_id,title,assignee_id,is_private) values($1,'私下备注',$2,true) returning id",
+      [team, users[2]],
+    )
+    expect(
+      (await scalar('select changes from public.request_events where request_id=$1', [shared]))
+        .created,
+    ).toBe(true)
+    await db.query(
+      "insert into public.request_comments(request_id,body) values($1,'只有两人可见')",
+      [secret],
+    )
+    await expect(
+      db.query("insert into public.request_comments(request_id,body) values($1,'   ')", [secret]),
+    ).rejects.toThrow('备注')
+    const file = await scalar(
+      "insert into public.request_files(request_id,file_name,content_type,byte_size) values($1,'说明.txt','text/plain',12) returning id",
+      [secret],
+    )
+    const path = `${team}/${secret}/${file}`
+    await db.query("insert into storage.objects(bucket_id,name) values('request-files',$1)", [path])
+    await expect(
+      db.query(
+        "insert into public.request_files(request_id,file_name,content_type,byte_size) values($1,'过大.pdf','application/pdf',10485761)",
+        [secret],
+      ),
+    ).rejects.toThrow('10 MB')
+    await asUser(2)
+    await db.query("update public.requests set status='doing' where id=$1", [shared])
+    expect(
+      await scalar(
+        'select changes from public.request_events where request_id=$1 order by version desc limit 1',
+        [shared],
+      ),
+    ).toMatchObject({ status: { to: 'doing' } })
+    await expect(
+      db.query("update public.requests set due_on='2026-12-21' where id=$1", [shared]),
+    ).rejects.toThrow('只有提出人')
+    expect(
+      await scalar('select body from public.request_comments where request_id=$1', [secret]),
+    ).toBe('只有两人可见')
+    expect(
+      (await db.query('select name from storage.objects where name=$1', [path])).rows,
+    ).toHaveLength(1)
+    await asUser(0)
+    expect(
+      await scalar('select count(*)::int from public.request_comments where request_id=$1', [
+        secret,
+      ]),
+    ).toBe(0)
+    expect(
+      (await db.query('select name from storage.objects where name=$1', [path])).rows,
+    ).toHaveLength(0)
+    await expect(
+      db.query("insert into public.request_comments(request_id,body) values($1,'不能看')", [
+        secret,
+      ]),
+    ).rejects.toThrow()
+    await expect(db.query('select public.leave_workspace($1)', [team])).rejects.toThrow('所有权')
+    await asUser(1)
+    await expect(db.query('select public.rotate_workspace_code($1)', [team])).rejects.toThrow(
+      '仅空间所有者',
+    )
+    await asUser(0)
+    const rotated = await scalar('select public.rotate_workspace_code($1)', [team])
+    expect(rotated.code).not.toBe(first.code)
+    await db.query('select public.remove_member($1,$2)', [team, users[2]])
+    await asUser(2)
+    expect(await scalar('select public.board_snapshot($1)', [team])).toBeNull()
+    await expect(scalar('select public.accept_invite($1)', [rotated.code])).rejects.toThrow()
+    await asUser(1)
+    const kept = await scalar('select public.board_snapshot($1)', [team])
+    expect(kept.requests.find((item: { id: string }) => item.id === shared)).toMatchObject({
+      assignee_id: users[2],
+      due_on: '2026-12-20',
+    })
+    expect(
+      kept.members.find((member: { user_id: string }) => member.user_id === users[2]).left_at,
+    ).toBeTruthy()
+    expect(
+      kept.comments.find((item: { request_id: string }) => item.request_id === secret).body,
+    ).toBe('只有两人可见')
+    await asUser(0)
+    await db.query('select public.transfer_ownership($1,$2)', [team, users[1]])
+    await db.query('select public.leave_workspace($1)', [team])
+    await asUser(1)
+    const after = await scalar('select public.board_snapshot($1)', [team])
+    expect(after.requests.find((item: { id: string }) => item.id === shared).title).toBe(
+      '带截止日期',
+    )
+    expect(
+      after.members.find((member: { user_id: string }) => member.user_id === users[1]).role,
+    ).toBe('owner')
+    expect(
+      after.members.find((member: { user_id: string }) => member.user_id === users[0]).left_at,
+    ).toBeTruthy()
+    const renewed = await currentCode()
+    await asUser(2)
+    expect(await scalar('select public.accept_invite($1)', [renewed.code])).toBe(team)
+    expect(
+      await scalar(
+        'select left_at is null from public.members where workspace_id=$1 and user_id=$2',
+        [team, users[2]],
+      ),
+    ).toBe(true)
+    await asUser(1)
+    await db.query('delete from public.request_files where id=$1', [file])
+    expect(
+      (await db.query('select 1 from storage.objects where name=$1', [path])).rows,
+    ).toHaveLength(0)
   })
 })
