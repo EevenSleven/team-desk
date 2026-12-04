@@ -2,24 +2,87 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { RealtimeChannel, User } from '@supabase/supabase-js'
 import { cloud, configError } from './cloud'
-import { demoKey, demoSpace, demoUser, readDemo, renameDemo, writeDemo } from './demo'
-import { conflict, validateDraft, type Board, type Draft, type Space, type Ticket } from './domain'
+import {
+  attachDemo,
+  commentDemo,
+  demoKey,
+  demoSpace,
+  demoUser,
+  leaveDemo,
+  readDemo,
+  removeAttachmentDemo,
+  removeMemberDemo,
+  renameDemo,
+  transferDemo,
+  writeDemo,
+} from './demo'
+import {
+  attention,
+  attentionSummary,
+  conflict,
+  emptyBoard,
+  normalizeBoard,
+  validateAttachment,
+  validateComment,
+  validateDraft,
+  type Attachment,
+  type Board,
+  type Draft,
+  type Space,
+  type Ticket,
+} from './domain'
 import { announce } from './desktop'
 
-const empty = (): Board => ({ members: [], requests: [] })
+const leftNotice =
+  '你已离开这个空间。你提出和负责的需求都还在，不会被删除。指派给你的需求会保留，并显示为已离开，方便其他成员重新指派。'
 export function message(error: unknown) {
   return error && typeof error === 'object' && 'message' in error
     ? String(error.message)
     : String(error)
 }
+function schemaHint(error: { code?: string; message?: string }) {
+  const code = error.code ?? ''
+  const text = error.message ?? ''
+  if (
+    ['PGRST202', 'PGRST204', 'PGRST205'].includes(code) &&
+    /due_on|request_comment|request_event|request_file|rotate_workspace_code|leave_workspace|remove_member|transfer_ownership|created_at/.test(
+      text,
+    )
+  )
+    return '请先在团队项目运行 0.4.2 升级 SQL，再使用这项功能。'
+  if (/row-level security/i.test(text)) return '没有执行这项操作的权限。'
+  return ''
+}
+function failureOf(error: { code?: string; message?: string }) {
+  return Error(schemaHint(error) || error.message || '操作没有完成')
+}
+function readDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(Error('无法读取这个文件'))
+    reader.readAsDataURL(file)
+  })
+}
+export function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  document.body.append(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
 export const useDesk = defineStore('desk', () => {
-  const board = ref<Board>(empty())
+  const board = ref<Board>(emptyBoard())
   const spaces = ref<Space[]>([])
   const active = ref('')
   const user = ref('')
   const email = ref('')
   const accountName = ref('')
   const error = ref(configError)
+  const leftMessage = ref('')
   const connected = ref(false)
   const fresh = ref(false)
   const online = ref(navigator.onLine)
@@ -47,9 +110,23 @@ export const useDesk = defineStore('desk', () => {
     active.value = ''
     fresh.value = false
     connected.value = false
-    board.value = empty()
+    board.value = emptyBoard()
     if (cloud && channel) void cloud.removeChannel(channel)
     channel = null
+  }
+  function visibleDemo(next: Board) {
+    const ids = new Set(
+      next.requests
+        .filter(
+          (row) => !row.is_private || row.author_id === demoUser || row.assignee_id === demoUser,
+        )
+        .map((row) => row.id),
+    )
+    next.requests = next.requests.filter((row) => ids.has(row.id))
+    next.comments = next.comments.filter((item) => ids.has(item.request_id))
+    next.events = next.events.filter((item) => ids.has(item.request_id))
+    next.attachments = next.attachments.filter((item) => ids.has(item.request_id))
+    return next
   }
   async function refresh(notify = false) {
     if (!active.value) return
@@ -58,10 +135,16 @@ export const useDesk = defineStore('desk', () => {
     try {
       let next: Board
       if (!cloud) {
-        next = readDemo()
-        next.requests = next.requests.filter(
-          (row) => !row.is_private || row.author_id === demoUser || row.assignee_id === demoUser,
-        )
+        next = visibleDemo(normalizeBoard(readDemo()))
+        const me = next.members.find((member) => member.user_id === user.value)
+        if (me?.left_at) {
+          leftMessage.value = leftNotice
+          board.value = emptyBoard()
+          active.value = ''
+          spaces.value = []
+          fresh.value = true
+          return
+        }
       } else {
         const { data, error: failure } = await cloud.rpc('board_snapshot', { space: active.value })
         if (failure) throw failure
@@ -71,26 +154,19 @@ export const useDesk = defineStore('desk', () => {
           await loadSpaces()
           return
         }
-        next = data
+        next = normalizeBoard(data)
       }
       if (seq !== fetchId || scope !== epoch) return
       const old = new Map(board.value.requests.map((row) => [row.id, row]))
-      const changed =
+      const notable =
         fresh.value && notify
-          ? next.requests.filter(
-              (row) =>
-                row.updated_by !== user.value &&
-                (!old.has(row.id) || old.get(row.id)?.status !== row.status),
-            )
+          ? next.requests.filter((row) => attention(old.get(row.id), row, user.value))
           : []
       board.value = next
       fresh.value = true
-      if (changed.length)
-        announce(
-          changed.length === 1 && !changed[0].is_private
-            ? '需求更新 · ' + changed[0].title
-            : changed.length + ' 条团队需求有更新',
-        )
+      if (notable.length === 1)
+        announce(attentionSummary(old.get(notable[0].id), notable[0], user.value))
+      else if (notable.length) announce(notable.length + ' 条团队需求有更新')
     } catch (cause) {
       if (scope === epoch && seq === fetchId) {
         fresh.value = false
@@ -100,6 +176,7 @@ export const useDesk = defineStore('desk', () => {
   }
   async function selectSpace(id: string) {
     clearBoard()
+    leftMessage.value = ''
     active.value = id
     const scope = epoch
     if (cloud) {
@@ -146,6 +223,7 @@ export const useDesk = defineStore('desk', () => {
     if ((next?.id ?? '') === user.value && !loading.value) return
     clearBoard()
     spaces.value = []
+    leftMessage.value = ''
     user.value = next?.id ?? ''
     email.value = next?.email ?? ''
     accountName.value = next?.user_metadata?.display_name ?? next?.email?.split('@')[0] ?? ''
@@ -218,11 +296,74 @@ export const useDesk = defineStore('desk', () => {
         throw Error('请先在团队项目运行 0.3.0 升级 SQL，再保存需求。')
       if (failure?.code === 'PGRST204' && failure.message.includes('is_private'))
         throw Error('请先在团队项目运行 0.2.0 升级 SQL，再保存需求。')
+      if (failure?.code === 'PGRST204' && failure.message.includes('due_on'))
+        throw Error('请先在团队项目运行 0.4.2 升级 SQL，再保存需求。')
       if (failure) throw failure
       if (!data?.length) {
         await refresh()
         throw Error(conflict)
       }
+    }
+    await refresh()
+  }
+  async function comment(requestId: string, body: string) {
+    if (!ready.value) throw Error('请先同步当前空间')
+    const text = validateComment(body)
+    if (!cloud) await commentDemo(requestId, text)
+    else {
+      const { error: failure } = await cloud
+        .from('request_comments')
+        .insert({ request_id: requestId, body: text })
+      if (failure) throw failureOf(failure)
+    }
+    await refresh()
+  }
+  async function attach(requestId: string, file: File) {
+    if (!ready.value) throw Error('请先同步当前空间')
+    const prepared = validateAttachment(file)
+    if (!cloud) await attachDemo(requestId, { ...prepared, data_url: await readDataUrl(file) })
+    else {
+      const inserted = await cloud
+        .from('request_files')
+        .insert({ request_id: requestId, ...prepared })
+        .select('id, workspace_id, request_id')
+        .single()
+      if (inserted.error) throw failureOf(inserted.error)
+      const path = `${inserted.data.workspace_id}/${inserted.data.request_id}/${inserted.data.id}`
+      const uploaded = await cloud.storage.from('request-files').upload(path, file, {
+        contentType: prepared.content_type,
+        upsert: false,
+      })
+      if (uploaded.error) {
+        await cloud.from('request_files').delete().eq('id', inserted.data.id)
+        throw failureOf(uploaded.error)
+      }
+    }
+    await refresh()
+  }
+  async function download(file: Attachment) {
+    if (file.data_url) {
+      const response = await fetch(file.data_url)
+      saveBlob(await response.blob(), file.file_name)
+      return
+    }
+    if (!cloud) throw Error('找不到这个附件')
+    const path = `${file.workspace_id}/${file.request_id}/${file.id}`
+    const result = await cloud.storage.from('request-files').download(path)
+    if (result.error) throw failureOf(result.error)
+    saveBlob(result.data, file.file_name)
+  }
+  async function removeFile(file: Attachment) {
+    if (!ready.value) throw Error('请先同步当前空间')
+    if (!cloud) await removeAttachmentDemo(file.id)
+    else {
+      const { data, error: failure } = await cloud
+        .from('request_files')
+        .delete()
+        .eq('id', file.id)
+        .select('id')
+      if (failure) throw failureOf(failure)
+      if (!data?.length) throw Error('不能移除这个附件')
     }
     await refresh()
   }
@@ -247,7 +388,48 @@ export const useDesk = defineStore('desk', () => {
       ? await cloud.rpc('accept_invite', { invitation: value })
       : await cloud.rpc('create_workspace', { space_name: value })
     if (result.error) throw result.error
+    leftMessage.value = ''
     await loadSpaces(result.data)
+  }
+  async function transfer(memberId: string) {
+    if (!ready.value) throw Error('请先同步当前空间')
+    if (!cloud) await transferDemo(memberId)
+    else {
+      const { error: failure } = await cloud.rpc('transfer_ownership', {
+        space: active.value,
+        member: memberId,
+      })
+      if (failure) throw failureOf(failure)
+    }
+    await refresh()
+  }
+  async function removeMember(memberId: string) {
+    if (!ready.value) throw Error('请先同步当前空间')
+    if (!cloud) await removeMemberDemo(memberId)
+    else {
+      const { error: failure } = await cloud.rpc('remove_member', {
+        space: active.value,
+        member: memberId,
+      })
+      if (failure) throw failureOf(failure)
+    }
+    await refresh()
+  }
+  async function leave() {
+    if (!ready.value) throw Error('请先同步当前空间')
+    if (!cloud) {
+      await leaveDemo()
+      leftMessage.value = leftNotice
+      clearBoard()
+      spaces.value = []
+      return
+    }
+    const space = active.value
+    const { error: failure } = await cloud.rpc('leave_workspace', { space })
+    if (failure) throw failureOf(failure)
+    leftMessage.value = leftNotice
+    await loadSpaces()
+    if (active.value && active.value !== space) leftMessage.value = ''
   }
   return {
     board,
@@ -258,6 +440,7 @@ export const useDesk = defineStore('desk', () => {
     accountName,
     rename,
     error,
+    leftMessage,
     loading,
     person,
     syncLabel,
@@ -267,6 +450,13 @@ export const useDesk = defineStore('desk', () => {
     loadSpaces,
     refresh,
     save,
+    comment,
+    attach,
+    download,
+    removeFile,
     enter,
+    transfer,
+    removeMember,
+    leave,
   }
 })
