@@ -111,7 +111,7 @@
 }
 :root[data-theme='kira'] {
   --ink: #322938;
-  --canvas: #fbf6eb;
+  --canvas: #fbfafa;
   --sidebar: #eee2ee;
   --surface: #f7eff5;
   --edge: #dac6d2;
@@ -392,8 +392,17 @@ form > p {
 .primary:hover {
   background: var(--strong-accent);
 }
+.board-tools {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+}
 .add {
-  padding: 10px 16px;
+  white-space: nowrap;
+  flex: none;
+  padding: 6px 13px;
 }
 .toolbar {
   margin: 25px 0 17px;
@@ -416,6 +425,7 @@ form > p {
 }
 .search input {
   width: 100px;
+  min-width: 0;
   border: 0;
   background: none;
   outline: none;
@@ -734,8 +744,20 @@ textarea {
     display: inline-flex;
   }
   .mobile-tabs {
-    margin: 0 0 14px;
+    margin: 0;
     width: auto;
+    max-width: 38%;
+    padding: 6px;
+  }
+  .toolbar .group-label {
+    display: none;
+  }
+  .board-tools .search {
+    min-width: 0;
+  }
+  .board-tools .search input {
+    width: 100%;
+    max-width: 100px;
   }
   .top {
     min-height: 45px;
@@ -898,8 +920,7 @@ label.privacy-choice input {
   background: #47304a;
   overflow: hidden;
 }
-.palette .kira::before,
-:root[data-theme='kira'] .board-page .intro::before {
+.palette .kira::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -942,14 +963,27 @@ label.privacy-choice input {
   color: #f3d99a;
 }
 :root[data-theme='kira'] .board-page .intro {
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   isolation: isolate;
   overflow: hidden;
-  min-height: 148px;
   border-radius: 10px;
-  border-bottom: 3px solid #c4a567;
-  color: #fff7e5;
-  padding: 18px 22px;
+  color: #fff;
+  background: #463249;
+}
+.board-art {
+  display: block;
+  grid-area: 1 / 1;
+  width: 100%;
+  height: auto;
+}
+:root[data-theme='kira'] .board-heading {
+  grid-area: 1 / 1;
+  z-index: 1;
+  align-self: stretch;
+  align-content: center;
+  padding: 10px clamp(12px, 2vw, 28px);
+  background: linear-gradient(90deg, #302536b8, transparent 54%);
 }
 :root[data-theme='kira'] .intro h1,
 :root[data-theme='kira'] .group-head h2 {
@@ -957,12 +991,6 @@ label.privacy-choice input {
 }
 :root[data-theme='kira'] .board-page .intro p {
   color: #f4e5ee;
-}
-:root[data-theme='kira'] .board-page .intro .add {
-  align-self: flex-end;
-  background: #f1dba9;
-  color: #392c3b;
-  border-color: #d4b878;
 }
 :root[data-theme='kira'] .group-head {
   background: repeating-linear-gradient(132deg, transparent 0 8px, #a37a9a0f 8px 9px), #f4eaf0;
@@ -1014,15 +1042,7 @@ label.privacy-choice input {
   font-weight: 400;
 }
 @media (max-width: 600px) {
-  :root[data-theme='kira'] .board-page .intro {
-    min-height: 72px;
-    padding: 6px 10px;
-  }
-  :root[data-theme='kira'] .board-page .intro .add {
-    align-self: center;
-  }
-  .palette .kira::before,
-  :root[data-theme='kira'] .board-page .intro::before {
+  .palette .kira::before {
     background-size:
       auto,
       auto 150%;

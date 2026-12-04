@@ -338,7 +338,15 @@ watch(
       </section>
       <section v-else class="content board-page">
         <div class="intro">
-          <div>
+          <img
+            v-if="theme === 'kira'"
+            class="board-art"
+            src="./assets/morioh.jpg"
+            alt=""
+            width="1560"
+            height="520"
+          />
+          <div class="board-heading">
             <h1>{{ view === 'all' ? '团队需求池' : title }}</h1>
             <p>
               {{ desk.board.members.length }} 位成员 <span> / </span> {{ count(view) }} 项{{
@@ -346,23 +354,27 @@ watch(
               }}需求
             </p>
           </div>
-          <button class="primary add" :disabled="!desk.ready" @click="edit()">
-            <Plus :size="17" />新建需求
-          </button>
         </div>
         <div class="toolbar">
           <div class="group-label"><UsersRound :size="16" />按提出人分组</div>
-          <div class="search">
-            <Search :size="15" /><input
-              v-model="search"
-              aria-label="搜索需求"
-              placeholder="搜索需求"
-            />
+          <select class="mobile-tabs" v-model="view" aria-label="需求视图">
+            <option v-for="tab in tabs" :key="tab.id" :value="tab.id">
+              {{ tab.label }} ({{ count(tab.id) }})
+            </option>
+          </select>
+          <div class="board-tools">
+            <button class="primary add" :disabled="!desk.ready" @click="edit()">
+              <Plus :size="17" />新建需求
+            </button>
+            <div class="search">
+              <Search :size="15" /><input
+                v-model="search"
+                aria-label="搜索需求"
+                placeholder="搜索需求"
+              />
+            </div>
           </div>
         </div>
-        <select class="mobile-tabs" v-model="view" aria-label="需求视图">
-          <option v-for="tab in tabs" :value="tab.id">{{ tab.label }} ({{ count(tab.id) }})</option>
-        </select>
         <div class="group-grid">
           <div class="group" v-for="group in groups" :key="group.member.user_id">
             <div class="group-head">

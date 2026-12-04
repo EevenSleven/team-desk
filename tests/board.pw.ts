@@ -144,11 +144,33 @@ test('九款配色和特别版可跨启动保存，迷你窗口直接进入空�
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'kira')
   await expect(page.getByRole('heading', { name: '团队需求池' })).toBeVisible()
-  const art = await page
-    .locator('.board-page .intro')
-    .evaluate((el) => getComputedStyle(el, '::before').backgroundImage)
-  expect(art).toContain('morioh')
-  await page.setViewportSize({ width: 410, height: 600 })
+  const art = page.locator('.board-art')
+  for (const [width, height] of [
+    [1100, 760],
+    [360, 600],
+    [410, 600],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await art.evaluate((img: HTMLImageElement) => img.decode())
+    const naturalRatio = await art.evaluate(
+      (img: HTMLImageElement) => img.naturalWidth / img.naturalHeight,
+    )
+    const banner = (await page.locator('.board-page .intro').boundingBox())!
+    const picture = (await art.boundingBox())!
+    expect(Math.abs(picture.width / picture.height - naturalRatio)).toBeLessThan(0.02)
+    expect(Math.abs(picture.height - banner.height)).toBeLessThan(1)
+    expect(Math.abs(picture.width - banner.width)).toBeLessThan(1)
+    const add = page.getByRole('button', { name: '新建需求', exact: true })
+    const button = (await add.boundingBox())!
+    const search = (await page.locator('.search').boundingBox())!
+    expect(button.y).toBeGreaterThanOrEqual(banner.y + banner.height)
+    expect(button.y).toBe(search.y)
+    expect(button.x + button.width).toBeLessThanOrEqual(search.x)
+    expect(search.x + search.width).toBeLessThanOrEqual(width)
+    await add.click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.getByRole('button', { name: '关闭', exact: true }).click()
+  }
   const second = await page.locator('.group').nth(1).boundingBox()
   expect(second!.y + second!.height).toBeLessThanOrEqual(600)
   await page.getByRole('button', { name: '空间管理', exact: true }).click()
