@@ -408,6 +408,7 @@ form > p {
   margin: 25px 0 17px;
   border-top: 1px solid var(--edge);
   padding-top: 20px;
+  flex-wrap: wrap;
 }
 .group-label {
   font-size: 13px;
@@ -586,7 +587,7 @@ dialog {
   background: var(--canvas);
   border-radius: 16px;
   padding: 24px;
-  width: min(460px, 94vw);
+  width: min(520px, 94vw);
   max-height: 90vh;
   overflow: auto;
   color: inherit;
@@ -1040,6 +1041,135 @@ label.privacy-choice input {
 .members-heading small {
   font-size: 12px;
   font-weight: 400;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.filters label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.filters select,
+.filters input {
+  width: auto;
+  margin: 0;
+  padding: 5px 8px;
+}
+.ticket.overdue {
+  background: #fff4e6;
+  box-shadow: inset 4px 0 #c47b2b;
+}
+.ticket.overdue:hover {
+  background: #f8e7cf;
+}
+.pill.overdue {
+  color: #8a4b12;
+  background: #f6d7a8;
+  font-weight: 700;
+}
+.overdue-note {
+  color: #8a4b12;
+  font-weight: 700;
+}
+.left-mark {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: #8a4b12;
+  border: 1px solid #e4c39a;
+  background: #fff4e6;
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.date-readout {
+  margin: 14px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.date-readout span,
+.date-readout b {
+  display: block;
+}
+.date-readout b {
+  margin-top: 5px;
+  font-weight: 500;
+}
+.detail-block {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+}
+.detail-block h3 {
+  margin-bottom: 6px;
+  font-size: 15px;
+}
+.hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.thread-item,
+.file-row {
+  margin: 8px 0;
+}
+.thread-item {
+  padding: 8px 10px;
+  background: white;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.thread-item header,
+.file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.thread-item p,
+.file-row b,
+.file-row small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.thread-item p {
+  white-space: pre-wrap;
+}
+.file-row span {
+  min-width: 0;
+  flex: 1;
+}
+.member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.member-line {
+  flex-wrap: wrap;
+}
+@media (max-width: 600px) {
+  .filters {
+    display: none;
+  }
+  .filters.open {
+    display: flex;
+    position: fixed;
+    z-index: 30;
+    top: 54px;
+    left: 12px;
+    right: 12px;
+    padding: 12px;
+    background: #fff;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    box-shadow: 0 16px 40px #20312928;
+  }
 }
 @media (max-width: 600px) {
   .palette .kira::before {

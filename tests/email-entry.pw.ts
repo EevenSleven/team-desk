@@ -28,8 +28,7 @@ test('受邀邮箱验证后直接进入团队，下次启动保留登录', async
     }),
   )
   let verified = false,
-    joined = false,
-    verificationCount = 0
+    joined = false
   await page.addInitScript(
     ({ origin }) =>
       localStorage.setItem(
@@ -41,16 +40,16 @@ test('受邀邮箱验证后直接进入团队，下次启动保留登录', async
   await page.routeWebSocket('**/realtime/**', () => {})
   await page.route(origin + '/**', async (route) => {
     const path = new URL(route.request().url()).pathname
-    if (path === '/auth/v1/otp') {
-      expect(route.request().postDataJSON().email).toBe(user.email)
-      return route.fulfill({ json: {} })
+    if (path === '/auth/v1/signup') {
+      expect(route.request().postDataJSON().password).toBe('Register-example')
+      return route.fulfill({ json: { id: user.id, email: user.email } })
     }
-    if (path === '/auth/v1/verify') {
-      const { type, email, token } = route.request().postDataJSON()
-      expect({ type, email }).toEqual({ type: 'email', email: user.email })
-      if (token !== '123456') return route.fulfill({ status: 403, json: { message: '验证码无效' } })
+    if (path === '/auth/v1/token' && route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toMatchObject({
+        email: user.email,
+        password: 'Register-example',
+      })
       verified = true
-      verificationCount++
       return route.fulfill({
         json: {
           access_token: access,
@@ -61,6 +60,8 @@ test('受邀邮箱验证后直接进入团队，下次启动保留登录', async
         },
       })
     }
+    if (path === '/auth/v1/otp' || path === '/auth/v1/verify')
+      return route.fulfill({ status: 400, json: { message: '登录不使用验证码或魔法链接' } })
     if (path === '/auth/v1/user') return route.fulfill({ json: user })
     if (path === '/rest/v1/rpc/claim_email_invitations') {
       expect(verified).toBe(true)
@@ -98,19 +99,27 @@ test('受邀邮箱验证后直接进入团队，下次启动保留登录', async
   if (process.env.TEAMDESK_TEST_PRESET === '1') {
     await expect(page.getByRole('button', { name: '设置项目连接' })).toHaveCount(0)
   }
+  await expect(page.getByLabel('密码', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('邮箱验证码')).toHaveCount(0)
+  await expect(page.getByText('点击后即可进入')).toHaveCount(0)
+  await page.getByRole('button', { name: '注册新账号' }).click()
+  await page.getByLabel('显示名称').fill('同事')
   await page.getByLabel('邮箱', { exact: true }).fill(user.email)
-  await page.getByRole('button', { name: '获取邮箱验证码' }).click()
-  await page.getByLabel('邮箱验证码').fill('111111')
-  await page.getByRole('button', { name: '验证并进入空间' }).click()
-  await expect(page.getByRole('status')).toHaveText('验证码无效')
+  await page.getByLabel('密码', { exact: true }).fill('Register-example')
+  await page.getByLabel('确认密码', { exact: true }).fill('Register-example')
+  await page.getByRole('button', { name: '注册账号' }).click()
+  await expect(page.getByRole('status')).toContainText('请前往邮箱完成验证，然后回到 TeamDesk 登录')
+  await expect(page.getByRole('heading', { name: '团队需求池' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '登录 TeamDesk' })).toBeVisible()
   expect(joined).toBe(false)
-  await page.getByLabel('邮箱验证码').fill('123456')
-  await page.getByRole('button', { name: '验证并进入空间' }).click()
+  await page.getByLabel('邮箱', { exact: true }).fill(user.email)
+  await page.getByLabel('密码', { exact: true }).fill('Register-example')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
   await expect(page.getByRole('heading', { name: '团队需求池' })).toBeVisible()
   await expect(page.getByRole('button', { name: /团队共享空间/ })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: '团队需求池' })).toBeVisible()
-  expect(verificationCount).toBe(1)
+  expect(verified).toBe(true)
   await page.getByRole('button', { name: '空间管理', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByLabel('当前空间邀请码')).toHaveValue(code)

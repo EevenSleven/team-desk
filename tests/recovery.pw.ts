@@ -75,7 +75,6 @@ test('登录后断线暂停写入，网络恢复后重新读取当前空间', as
     await route.fulfill({ status: json ? 200 : 404, json })
   })
   await page.goto('/')
-  await page.getByRole('button', { name: '使用密码登录' }).click()
   await page.getByLabel('邮箱').fill(user.email)
   await page.getByLabel('密码', { exact: true }).fill('test-password')
   await page.getByRole('button', { name: '登录', exact: true }).click()
