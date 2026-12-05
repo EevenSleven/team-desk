@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { ref } from 'vue'
 
 import { validateConnection } from './connection'
 const configKey = 'teamdesk:connection:v1'
@@ -20,9 +21,24 @@ function configuredClient() {
   if (!url && !key) return null
   validateConnection(url, key)
   return createClient(url, key, {
-    auth: { detectSessionInUrl: false, storageKey: 'teamdesk:auth:' + new URL(url).host },
+    auth: {
+      detectSessionInUrl: true,
+      flowType: 'implicit',
+      storageKey: 'teamdesk:auth:' + new URL(url).host,
+    },
   })
 }
+export function authRedirectTo() {
+  try {
+    const url = new URL(window.location.href)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
+    if (url.hostname === 'tauri.localhost') return undefined
+    return url.origin + '/'
+  } catch {
+    return undefined
+  }
+}
+export const passwordRecovery = ref(false)
 export let configError = ''
 export const cloud = (() => {
   try {
@@ -32,3 +48,6 @@ export const cloud = (() => {
     return null
   }
 })()
+cloud?.auth.onAuthStateChange((event) => {
+  if (event === 'PASSWORD_RECOVERY') passwordRecovery.value = true
+})

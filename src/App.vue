@@ -20,7 +20,7 @@ import {
   ChevronRight,
   ListFilter,
 } from 'lucide-vue-next'
-import { bundledProject, cloud, clearConnection } from './cloud'
+import { bundledProject, cloud, clearConnection, passwordRecovery } from './cloud'
 import { useDesk, message } from './store'
 import {
   visible,
@@ -370,6 +370,9 @@ watch(
           <button @click="page = 'board'">返回工作台</button>
         </div>
         <SpaceManagement :key="desk.user + ':' + desk.active" :space="desk.active" />
+      </section>
+      <section v-else-if="passwordRecovery" class="gate">
+        <EmailLogin />
       </section>
       <section v-else-if="cloud && !desk.user" class="gate">
         <EmailLogin /><button v-if="!bundledProject" class="text" @click="open('connect')">

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { cloud, saveConnection } from '../cloud'
+import { authRedirectTo, cloud, passwordRecovery, saveConnection } from '../cloud'
 import { message } from '../store'
-import { parseRecovery, recoveryMailError } from '../recovery'
+import { recoveryMailError } from '../recovery'
 import PasswordField from './PasswordField.vue'
 const props = defineProps<{ mode: 'account' | 'connect' }>()
 const emit = defineEmits<{ done: [] }>()
@@ -13,14 +13,15 @@ const email = ref(''),
   password = ref(''),
   confirmation = ref(''),
   name = ref(''),
-  link = ref(''),
   url = ref(''),
   key = ref('')
 const busy = ref(false),
   feedback = ref('')
 const confirmationField = ref<InstanceType<typeof PasswordField>>()
 const checkedConfirmation = ref(false)
-const confirming = computed(() => register.value || (recover.value && sent.value))
+const confirming = computed(
+  () => register.value || passwordRecovery.value || (recover.value && sent.value),
+)
 const mismatch = computed(() =>
   checkedConfirmation.value && password.value !== confirmation.value
     ? '两次输入的密码不一致，请重新确认。'
@@ -30,7 +31,6 @@ function resetSecrets() {
   sent.value = false
   password.value = ''
   confirmation.value = ''
-  link.value = ''
   checkedConfirmation.value = false
   feedback.value = ''
 }
@@ -50,36 +50,8 @@ function showRecover() {
   sent.value = false
   password.value = ''
   confirmation.value = ''
-  link.value = ''
   checkedConfirmation.value = false
   feedback.value = ''
-}
-async function applyRecovery() {
-  if (!cloud) throw Error('请先连接项目')
-  const parsed = parseRecovery(link.value)
-  if (!parsed) throw Error('请粘贴邮件中的完整重置链接，或输入邮件里的数字验证码。')
-  if ('otp' in parsed) {
-    const { error } = await cloud.auth.verifyOtp({
-      email: email.value.trim(),
-      token: parsed.otp,
-      type: 'recovery',
-    })
-    if (error) throw error
-  } else if ('code' in parsed) {
-    const { error } = await cloud.auth.exchangeCodeForSession(parsed.code)
-    if (error) throw error
-  } else if ('token_hash' in parsed) {
-    const { error } = await cloud.auth.verifyOtp({
-      token_hash: parsed.token_hash,
-      type: 'recovery',
-    })
-    if (error) throw error
-  } else {
-    const { error } = await cloud.auth.setSession(parsed)
-    if (error) throw error
-  }
-  const updated = await cloud.auth.updateUser({ password: password.value })
-  if (updated.error) throw updated.error
 }
 async function submit() {
   if (busy.value) return
@@ -100,28 +72,35 @@ async function submit() {
       return
     }
     if (!cloud) throw Error('请先连接项目')
+    if (passwordRecovery.value) {
+      const updated = await cloud.auth.updateUser({ password: password.value })
+      if (updated.error) throw updated.error
+      passwordRecovery.value = false
+      return
+    }
     if (recover.value) {
-      if (!sent.value) {
-        const { error } = await cloud.auth.resetPasswordForEmail(email.value.trim())
-        if (error) throw Error(recoveryMailError(error))
-        sent.value = true
-        feedback.value =
-          '项目已接受重置请求。请查收邮件，并把邮件中的链接粘贴到下方。如果收件箱和垃圾箱都没有邮件，说明发信尚未配置成功，请联系管理员。'
-        return
-      }
-      await applyRecovery()
+      const { error } = await cloud.auth.resetPasswordForEmail(email.value.trim(), {
+        redirectTo: authRedirectTo(),
+      })
+      if (error) throw Error(recoveryMailError(error))
+      sent.value = true
+      feedback.value =
+        '请打开邮件并点击重置链接。点击后即可在这里设置新密码。如果收件箱和垃圾箱都没有邮件，说明发信尚未配置成功，请联系管理员。'
       return
     }
     if (register.value) {
       const { error, data } = await cloud.auth.signUp({
         email: email.value.trim(),
         password: password.value,
-        options: { data: { display_name: name.value.trim() } },
+        options: {
+          data: { display_name: name.value.trim() },
+          emailRedirectTo: authRedirectTo(),
+        },
       })
       if (error) throw error
       if (!data.session) {
         changeMode()
-        feedback.value = '请前往邮箱完成验证，然后回到 TeamDesk 登录。'
+        feedback.value = '请前往邮箱，点击验证链接即可登录。'
       }
     } else {
       const { error } = await cloud.auth.signInWithPassword({
@@ -140,7 +119,15 @@ async function submit() {
 <template>
   <form @submit.prevent="submit">
     <h1 v-if="mode === 'account'">
-      {{ recover ? '找回密码' : register ? '注册 TeamDesk' : '登录 TeamDesk' }}
+      {{
+        passwordRecovery
+          ? '设置新密码'
+          : recover
+            ? '找回密码'
+            : register
+              ? '注册 TeamDesk'
+              : '登录 TeamDesk'
+      }}
     </h1>
     <template v-if="mode === 'connect'"
       ><p>填入 TeamDesk 专用 Supabase 项目的公开连接信息。连接后，各成员使用自己的邮箱登录。</p>
@@ -159,17 +146,30 @@ async function submit() {
           placeholder="sb_publishable_…" /></label
     ></template>
     <template v-else>
-      <p v-if="recover && !sent">输入注册时使用的邮箱。重置邮件由团队的 Supabase 项目发送。</p>
+      <p v-if="passwordRecovery">你已点击重置邮件中的链接。请设置新密码，无需输入验证码。</p>
+      <p v-else-if="recover && !sent">输入注册时使用的邮箱。重置邮件由团队的 Supabase 项目发送。</p>
+      <p v-else-if="recover && sent">请点击邮件中的重置链接。链接会打开 TeamDesk 并让你设置新密码。</p>
       <label v-if="register">显示名称<input v-model="name" maxlength="40" required /></label>
-      <label
-        >邮箱<input
-          v-model="email"
-          type="email"
-          required
-          autocomplete="email"
-          :readonly="recover && sent"
+      <label v-if="!passwordRecovery"
+        >邮箱<input v-model="email" type="email" required autocomplete="email" :readonly="recover && sent"
       /></label>
-      <template v-if="!recover">
+      <template v-if="passwordRecovery">
+        <PasswordField
+          key="reset"
+          v-model="password"
+          label="新密码"
+          :minlength="8"
+          autocomplete="new-password"
+        />
+        <PasswordField
+          ref="confirmationField"
+          v-model="confirmation"
+          label="确认新密码"
+          autocomplete="new-password"
+          :error="mismatch"
+        />
+      </template>
+      <template v-else-if="!recover">
         <PasswordField
           :key="register ? 'signup' : 'login'"
           v-model="password"
@@ -186,35 +186,11 @@ async function submit() {
           :error="mismatch"
         />
       </template>
-      <template v-else-if="sent">
-        <label
-          >重置链接<textarea
-            v-model="link"
-            required
-            rows="3"
-            placeholder="粘贴邮件中的完整链接，或输入邮件里的验证码"
-          />
-        </label>
-        <PasswordField
-          :key="'reset'"
-          v-model="password"
-          label="新密码"
-          :minlength="8"
-          autocomplete="new-password"
-        />
-        <PasswordField
-          ref="confirmationField"
-          v-model="confirmation"
-          label="确认新密码"
-          autocomplete="new-password"
-          :error="mismatch"
-        />
-      </template>
     </template>
     <p v-if="feedback" role="status" class="notice">{{ feedback }}</p>
     <div class="actions">
       <button
-        v-if="mode === 'account' && !register && !recover"
+        v-if="mode === 'account' && !register && !recover && !passwordRecovery"
         class="text"
         type="button"
         :disabled="busy"
@@ -246,10 +222,10 @@ async function submit() {
             ? '处理中…'
             : mode === 'connect'
               ? '连接项目'
-              : recover
-                ? sent
-                  ? '设置新密码'
-                  : '发送重置邮件'
+              : passwordRecovery
+                ? '设置新密码'
+                : recover
+                  ? '发送重置邮件'
                 : register
                   ? '注册账号'
                   : '登录'

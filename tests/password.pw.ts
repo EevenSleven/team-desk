@@ -66,7 +66,7 @@ test('密码独立显隐，注册前必须精确确认，切换回登录时重�
   await expect(confirmation).toHaveAttribute('type', 'password')
   expect(signupRequests).toHaveLength(0)
   await button('注册账号').click()
-  await expect(page.getByRole('status')).toContainText('请前往邮箱完成验证')
+  await expect(page.getByRole('status')).toContainText('点击验证链接即可登录')
   await expect(heading).toHaveText('登录 TeamDesk')
   expect(signupRequests).toHaveLength(1)
   expect(signupRequests[0]).toMatchObject({

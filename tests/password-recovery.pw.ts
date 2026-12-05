@@ -44,14 +44,15 @@ test('发信失败时明确说明重置邮件没有发出', async ({ page }) => 
   await expect(page.getByLabel('重置链接')).toHaveCount(0)
 })
 
-test('项目接受重置请求后才要求粘贴邮件链接', async ({ page }) => {
+test('重置邮件要求点击链接，而不是输入验证码', async ({ page }) => {
   await openRecovery(page, async (route) => {
     if (new URL(route.request().url()).pathname === '/auth/v1/recover')
       return route.fulfill({ json: {} })
     return route.fulfill({ status: 404, json: { message: 'missing' } })
   })
   await page.getByRole('button', { name: '发送重置邮件' }).click()
-  await expect(page.getByRole('status')).toContainText('粘贴')
-  await expect(page.getByLabel('重置链接')).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('点击重置链接')
+  await expect(page.getByLabel('重置链接')).toHaveCount(0)
+  await expect(page.getByLabel('邮箱验证码')).toHaveCount(0)
   await expect(page.getByRole('status')).not.toContainText('没有发出')
 })

@@ -1,47 +1,28 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
-import { cloud } from '../cloud'
+import { ref } from 'vue'
+import { authRedirectTo, cloud, passwordRecovery } from '../cloud'
 import { message } from '../store'
 import Access from './Access.vue'
 
 const passwordMode = ref(import.meta.env.VITE_TEAMDESK_LOGIN_METHOD === 'password')
 const email = ref('')
 const sentTo = ref('')
-const token = ref('')
 const feedback = ref('')
 const busy = ref(false)
-const codeInput = ref<HTMLInputElement>()
 
-async function requestCode() {
+async function sendLink() {
   if (!cloud || busy.value) return
   const address = email.value.trim()
   busy.value = true
   feedback.value = ''
   try {
-    const result = await cloud.auth.signInWithOtp({ email: address })
-    if (result.error) throw result.error
-    sentTo.value = address
-    token.value = ''
-    feedback.value = '请查看 ' + address + ' 收到的登录验证码。'
-    await nextTick()
-    codeInput.value?.focus()
-  } catch (cause) {
-    feedback.value = message(cause)
-  } finally {
-    busy.value = false
-  }
-}
-async function verify() {
-  if (!cloud || busy.value) return
-  busy.value = true
-  feedback.value = ''
-  try {
-    const result = await cloud.auth.verifyOtp({
-      email: sentTo.value,
-      token: token.value.trim(),
-      type: 'email',
+    const result = await cloud.auth.signInWithOtp({
+      email: address,
+      options: { emailRedirectTo: authRedirectTo(), shouldCreateUser: true },
     })
     if (result.error) throw result.error
+    sentTo.value = address
+    feedback.value = '请打开邮件并点击登录链接。点击后即可进入 TeamDesk，无需输入验证码。'
   } catch (cause) {
     feedback.value = message(cause)
   } finally {
@@ -50,26 +31,16 @@ async function verify() {
 }
 function changeEmail() {
   sentTo.value = ''
-  token.value = ''
   feedback.value = ''
 }
 </script>
 <template>
-  <Access v-if="passwordMode" mode="account" />
-  <form v-else @submit.prevent="sentTo ? verify() : requestCode()">
+  <Access v-if="passwordMode || passwordRecovery" mode="account" />
+  <form v-else @submit.prevent="sendLink">
     <h1>登录 TeamDesk</h1>
-    <p>使用受邀邮箱登录后，将自动加入对应的团队空间。</p>
-    <label v-if="!sentTo"
-      >邮箱<input v-model="email" type="email" autocomplete="email" required
-    /></label>
-    <label v-else
-      >邮箱验证码<input
-        ref="codeInput"
-        v-model="token"
-        autocomplete="one-time-code"
-        inputmode="numeric"
-        pattern="[0-9]+"
-        required
+    <p>使用受邀邮箱登录后，将自动加入对应的团队空间。我们会发送一封验证邮件，点击邮件中的链接即可登录。</p>
+    <label
+      >邮箱<input v-model="email" type="email" autocomplete="email" required :readonly="!!sentTo"
     /></label>
     <p v-if="feedback" class="notice" role="status">{{ feedback }}</p>
     <div class="actions">
@@ -77,14 +48,17 @@ function changeEmail() {
         更换邮箱
       </button>
       <button class="primary push" :disabled="busy">
-        {{ busy ? '请稍候…' : sentTo ? '验证并进入空间' : '获取邮箱验证码' }}
+        {{ busy ? '请稍候…' : sentTo ? '重新发送验证邮件' : '发送验证邮件' }}
       </button>
     </div>
-    <button v-if="sentTo" type="button" class="text" :disabled="busy" @click="requestCode">
-      重新发送
-    </button>
   </form>
-  <button type="button" class="text" :disabled="busy" @click="passwordMode = !passwordMode">
-    {{ passwordMode ? '使用邮箱验证码' : '使用密码登录' }}
+  <button
+    v-if="!passwordRecovery"
+    type="button"
+    class="text"
+    :disabled="busy"
+    @click="passwordMode = !passwordMode"
+  >
+    {{ passwordMode ? '使用邮箱链接登录' : '使用密码登录' }}
   </button>
 </template>

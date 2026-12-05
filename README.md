@@ -9,7 +9,7 @@
 - 需求详情里的「变更记录」写出谁在什么时候改了状态、处理人、日期、紧急、可见范围、标题、描述或归档。升级前的旧需求至少保留最近一次更新。
 - 空间所有者可以移出成员，成员也可以自己离开。空间不能没有所有者：所有者要先把所有权交给其他成员。离开或被移出不会删除需求；提出的需求仍留在原处并标注「已离开」，指派给此人的需求也保留，方便其他人重新指派。私密需求的可见范围不变。
 - 共享邀请码仍对全体成员可见，满 7 天会自动更换。所有者可以提前点「作废并更换邀请码」。有人离开或被移出时，旧码也会立即作废，对方不能再用它加入。
-- 密码登录页有「忘记密码」。重置邮件由 Supabase 发送。如果项目还没配好发信，页面会直接说明邮件没有发出，而不会显示成已发送。重置时把邮件里的链接粘贴回这一个 TeamDesk 窗口。
+- 密码登录页有「忘记密码」。重置邮件由 Supabase 发送。如果项目还没配好发信，页面会直接说明邮件没有发出，而不会显示成已发送。重置时点击邮件中的链接，回到 TeamDesk 设置新密码。
 - 工作台可以按状态、处理人和是否紧急筛选，分组可在提出人、处理人和状态之间切换。窄窗口点右上角的筛选图标，清单本身的高度不变。
 - 需求可以附加图片和常见文档，单个不超过 10 MB，文件存在团队的 Supabase Storage，不只留在一台电脑上。
 - 通知仍只在应用运行时发送，并且不会通知做出修改的本人。除了别人新建需求或更改状态，被指派给自己、以及指派给自己的紧急需求被更新时也会通知。
@@ -73,7 +73,7 @@ TeamDesk 是给小团队使用的简体中文桌面需求清单。成员打开�
 
 1. **新建项目。** 在 [Supabase 控制台](https://supabase.com/dashboard/new) 创建 TeamDesk 专用项目。数据库密码由管理员保管。在项目的 Connect / API Keys 面板取得 Project URL 和 publishable key（`sb_publishable_` 开头），用于制作团队版安装包。
 2. **初始化数据库。** 在专用空项目的 SQL Editor 中运行随交付提供的 `TeamDesk-首次建库.sql` 一次。源码中对应的是 `supabase/migrations/` 下按文件名排序的六次迁移。若已运行 0.1.0 的迁移，按顺序执行尚未运行的迁移，从 `202612010002_email_entry.sql` 开始。已经升到 0.4.0 或 0.4.1 的项目只需要再运行 `TeamDesk-0.4.2-升级.sql`。Data API 应启用并暴露 `public`，保留 `teamdesk_private` 为私有。
-3. **选定首次登录方式。** 如果团队已有发信服务，在 Supabase Auth 中启用 Email、自助注册、Confirm email 和自定义 SMTP；在 Magic Link 和 Confirm signup 两个邮件模板中加入 `<p>TeamDesk 登录验证码为 {{ .Token }}</p>`，保留原确认链接。邮件由 Supabase 投递，成员在桌面端输入验证码即可。默认 SMTP 的收件人限制见 [Supabase 官方说明](https://supabase.com/docs/guides/auth/auth-smtp)。
+3. **选定首次登录方式。** 如果团队已有发信服务，在 Supabase Auth 中启用 Email、自助注册、Confirm email 和自定义 SMTP；在 Magic Link 和 Confirm signup 两个邮件模板中加入 `<p>TeamDesk 登录验证码为 {{ .Token }}</p>`，保留原确认链接。邮件由 Supabase 投递。成员点击邮件中的链接即可登录，无需输入验证码。默认 SMTP 的收件人限制见 [Supabase 官方说明](https://supabase.com/docs/guides/auth/auth-smtp)。
 
    **三人内测也可直接使用密码。** 如果还没有发信服务，在 Authentication → Users → Add user → Create new user 中，分别给三个已核对身份的邮箱创建账号并勾选 Auto Confirm User。为每个人设置不同的随机密码，分别私下交给本人。成员首次点「使用密码登录」即可，无需发信服务或邮件模板。正式开放邮箱自助注册时保留邮箱验证。
 
