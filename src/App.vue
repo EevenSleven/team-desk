@@ -56,8 +56,17 @@ import Workspace from './components/Workspace.vue'
 import Editor from './components/Editor.vue'
 import { themes, theme, setTheme } from './appearance'
 import DisplayNameForm from './components/DisplayNameForm.vue'
+import AccountDeletion from './components/AccountDeletion.vue'
 
 const desk = useDesk()
+const deletionNotice = ref(sessionStorage.getItem('teamdesk:account-deleted') === '1')
+sessionStorage.removeItem('teamdesk:account-deleted')
+watch(
+  () => desk.user,
+  (user) => {
+    if (user) deletionNotice.value = false
+  },
+)
 const isMac = /Mac/.test(navigator.platform)
 function resetConnection() {
   clearConnection()
@@ -358,6 +367,12 @@ watch(
               退出账号
             </button>
           </div>
+          <AccountDeletion
+            v-if="desk.user"
+            :key="desk.user"
+            :email="desk.email"
+            :user-id="desk.user"
+          />
           <button v-if="!desk.user && !bundledProject" class="text" @click="resetConnection">
             恢复默认连接
           </button></template
@@ -372,6 +387,7 @@ watch(
         <SpaceManagement :key="desk.user + ':' + desk.active" :space="desk.active" />
       </section>
       <section v-else-if="cloud && !desk.user" class="gate">
+        <p v-if="deletionNotice" class="notice" role="status">账号已永久注销。</p>
         <EmailLogin /><button v-if="!bundledProject" class="text" @click="open('connect')">
           设置项目连接
         </button>
@@ -399,7 +415,7 @@ watch(
           <div class="board-heading">
             <h1>{{ view === 'all' ? '团队需求池' : title }}</h1>
             <p>
-              {{ desk.board.members.length }} 位成员 <span> / </span> {{ count(view) }} 项{{
+              {{ activeMembers.length }} 位成员 <span> / </span> {{ count(view) }} 项{{
                 view === 'archive' ? '已归档' : ''
               }}需求
             </p>

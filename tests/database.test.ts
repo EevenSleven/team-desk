@@ -28,6 +28,8 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
       create schema auth;
       create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb);
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
+      create function auth.jwt() returns jsonb language sql stable as $$ select current_setting('test.jwt',true)::jsonb $$;
+      create table auth.sessions(id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users on delete cascade, created_at timestamptz default clock_timestamp());
       grant usage on schema auth to authenticated;
       create publication supabase_realtime;
     `)
@@ -89,6 +91,8 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
       );
       create table storage.objects (
         id uuid primary key default gen_random_uuid(),
+        owner uuid references auth.users(id),
+        owner_id text,
         bucket_id text,
         name text
       );
@@ -99,6 +103,12 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
     await db.exec(
       await readFile(
         new URL('../supabase/migrations/202612040003_collaboration.sql', import.meta.url),
+        'utf8',
+      ),
+    )
+    await db.exec(
+      await readFile(
+        new URL('../supabase/migrations/202612060001_account_deletion.sql', import.meta.url),
         'utf8',
       ),
     )
@@ -531,5 +541,173 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
     expect(
       (await db.query('select 1 from storage.objects where name=$1', [path])).rows,
     ).toHaveLength(0)
+  })
+  it('permanently closes only the reconfirmed account, atomically preserving private team history', async () => {
+    const target = '20000000-0000-4000-a000-000000000001'
+    const email = 'closure@example.test'
+    async function loginAs(id: string, sessionId: string, method = 'password') {
+      await db.exec('reset role; set role authenticated')
+      await db.query("select set_config('test.uid',$1,false),set_config('test.jwt',$2,false)", [
+        id,
+        JSON.stringify({ session_id: sessionId, amr: [{ method }] }),
+      ])
+    }
+    async function makeSession(id: string) {
+      await db.exec('reset role')
+      return scalar('insert into auth.sessions(user_id) values ($1) returning id', [id])
+    }
+    const finish = (key: string) => db.query('select public.delete_my_account($1)', [key])
+    await db.exec('reset role')
+    await db.query("insert into auth.users values ($1,$2,now(),'{}')", [target, email])
+    await db.query(
+      "insert into public.members(workspace_id,user_id,display_name,role,left_at) values($1,$2,'旧名字','member',now())",
+      [outside, target],
+    )
+    const first = await makeSession(target)
+    const earlier = await makeSession(target)
+    const ownerSession = await makeSession(users[0])
+    await loginAs(target, first)
+    const team = await scalar("select public.create_workspace('注销测试')")
+    await expect(scalar('select public.begin_account_deletion()')).rejects.toThrow('注销测试')
+    await db.exec('reset role')
+    for (const id of [users[0], users[1]])
+      await db.query(
+        "insert into public.members(workspace_id,user_id,display_name,role) values($1,$2,'同事','member')",
+        [team, id],
+      )
+    await loginAs(target, first)
+    await db.query('select public.transfer_ownership($1,$2)', [team, users[0]])
+    const other = await scalar(
+      "insert into public.requests(workspace_id,title,assignee_id) values($1,'保留我的需求',$2) returning id",
+      [team, target],
+    )
+    const closed = await scalar(
+      "insert into public.requests(workspace_id,title,assignee_id,status) values($1,'已完成',$2,'done') returning id",
+      [team, target],
+    )
+    await db.query(
+      "insert into public.request_comments(request_id,body) values($1,'保留我的评论')",
+      [other],
+    )
+    const file = await scalar(
+      "insert into public.request_files(request_id,file_name,content_type,byte_size) values($1,'doc.txt','text/plain',3) returning id",
+      [other],
+    )
+    await asUser(0)
+    const secret = await scalar(
+      "insert into public.requests(workspace_id,title,is_private,assignee_id) values($1,'保密',true,$2) returning id",
+      [team, target],
+    )
+    const previousCode = (await scalar('select public.workspace_invite_code($1)', [team])).code
+    await db.query('select public.invite_by_email($1,$2)', [team, email])
+    await db.exec('reset role')
+    await db.query(
+      "insert into storage.objects(bucket_id,name,owner,owner_id) values('request-files',$1,$2,$3),('external','other',$2,$3)",
+      [team + '/' + other + '/' + file, target, target],
+    )
+    await loginAs(target, first)
+    const key = await scalar('select public.begin_account_deletion()')
+    await expect(finish(key)).rejects.toThrow('密码确认')
+    await loginAs(target, earlier)
+    await expect(finish(key)).rejects.toThrow('密码确认')
+    await loginAs(users[0], ownerSession)
+    await expect(finish(key)).rejects.toThrow('密码确认')
+    const fresh = await makeSession(target)
+    await loginAs(target, fresh, 'otp')
+    await expect(finish(key)).rejects.toThrow('密码确认')
+    await loginAs(target, fresh)
+    await expect(finish(key)).rejects.toThrow('其他存储桶')
+    await db.exec('reset role')
+    expect(
+      await scalar('select left_at from public.members where workspace_id=$1 and user_id=$2', [
+        team,
+        target,
+      ]),
+    ).toBeNull()
+    expect(await scalar('select assignee_id from public.requests where id=$1', [secret])).toBe(
+      target,
+    )
+    await db.query("delete from storage.objects where bucket_id='external'")
+    await asUser(0)
+    await db.query('select public.transfer_ownership($1,$2)', [team, target])
+    await loginAs(target, fresh)
+    await expect(finish(key)).rejects.toThrow('所有权')
+    await db.query('select public.transfer_ownership($1,$2)', [team, users[0]])
+    await finish(key)
+    expect(await scalar('select public.board_snapshot($1)', [team])).toBeNull()
+    await db.exec('reset role')
+    expect(
+      await scalar('select display_name from public.members where workspace_id=$1 and user_id=$2', [
+        outside,
+        target,
+      ]),
+    ).toBe('已注销成员')
+    expect(await scalar('select count(*)::int from auth.users where id=$1', [target])).toBe(0)
+    expect(await scalar('select count(*)::int from auth.sessions where user_id=$1', [target])).toBe(
+      0,
+    )
+    expect(
+      await scalar(
+        'select count(*)::int from teamdesk_private.account_deletion_challenges where user_id=$1',
+        [target],
+      ),
+    ).toBe(0)
+    expect(
+      await scalar('select count(*)::int from teamdesk_private.email_invitations where email=$1', [
+        email,
+      ]),
+    ).toBe(0)
+    expect(
+      (
+        await db.query('select owner,owner_id from storage.objects where name=$1', [
+          team + '/' + other + '/' + file,
+        ])
+      ).rows,
+    ).toEqual([{ owner: null, owner_id: null }])
+    await asUser(0)
+    const board = await scalar('select public.board_snapshot($1)', [team])
+    expect(board.members.find((m: any) => m.user_id === target)).toMatchObject({
+      display_name: '已注销成员',
+      live_account_id: null,
+    })
+    expect(board.requests.find((r: any) => r.id === secret)).toMatchObject({
+      is_private: true,
+      assignee_id: null,
+    })
+    expect(board.requests.find((r: any) => r.id === closed).assignee_id).toBe(target)
+    expect(board.requests.find((r: any) => r.id === other)).toMatchObject({
+      author_id: target,
+      assignee_id: null,
+    })
+    expect(board.comments[0]).toMatchObject({ author_name: '已注销成员', body: '保留我的评论' })
+    expect(board.attachments[0].author_name).toBe('已注销成员')
+    expect(
+      board.events
+        .filter((e: any) => e.actor_id === target)
+        .every((e: any) => e.actor_name === '已注销成员'),
+    ).toBe(true)
+    expect((await scalar('select public.workspace_invite_code($1)', [team])).code).not.toBe(
+      previousCode,
+    )
+    await expect(
+      db.query('update public.requests set assignee_id=$1 where id=$2', [target, secret]),
+    ).rejects.toThrow('已不可指派')
+    await asUser(1)
+    expect(await scalar('select count(*)::int from public.requests where id=$1', [secret])).toBe(0)
+    await asUser(0)
+    await db.query('update public.requests set assignee_id=$1 where id=$2', [users[1], secret])
+    await expect(
+      db.query('update public.requests set assignee_id=null where id=$1', [secret]),
+    ).rejects.toThrow()
+    await db.exec('reset role')
+    const replacement = await scalar(
+      "insert into auth.users values(gen_random_uuid(),$1,now(),'{}') returning id",
+      [email],
+    )
+    await loginAs(replacement, await makeSession(replacement))
+    expect((await db.query('select public.claim_email_invitations()')).rows).toHaveLength(0)
+    expect(await scalar('select public.board_snapshot($1)', [team])).toBeNull()
+    await db.exec('reset role; set role anon')
+    await expect(finish(key)).rejects.toThrow('permission denied')
   })
 })

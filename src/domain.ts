@@ -14,6 +14,7 @@ export interface Member {
   user_id: string
   display_name: string
   role: 'owner' | 'member'
+  deleted_at?: string | null
   left_at?: string | null
 }
 export interface Space {
@@ -171,6 +172,7 @@ export function personName(members: Member[], id: string | null) {
   if (!id) return '待指派'
   const person = members.find((member) => member.user_id === id)
   if (!person) return '已离开的成员'
+  if (person.deleted_at) return '已注销成员'
   return person.left_at ? `${person.display_name}（已离开）` : person.display_name
 }
 export function cardMeta(row: Ticket) {

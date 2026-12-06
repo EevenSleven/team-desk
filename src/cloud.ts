@@ -14,13 +14,15 @@ export function saveConnection(url: string, key: string) {
 export function clearConnection() {
   localStorage.removeItem(configKey)
 }
+let sessionStorageKey = ''
 function configuredClient() {
   const value = localStorage.getItem(configKey)
   const { url, key } = !bundledProject && value ? JSON.parse(value) : buildConfig
   if (!url && !key) return null
   validateConnection(url, key)
+  sessionStorageKey = 'teamdesk:auth:' + new URL(url).host
   return createClient(url, key, {
-    auth: { detectSessionInUrl: false, storageKey: 'teamdesk:auth:' + new URL(url).host },
+    auth: { detectSessionInUrl: false, storageKey: sessionStorageKey },
   })
 }
 export let configError = ''
@@ -32,3 +34,29 @@ export const cloud = (() => {
     return null
   }
 })()
+
+export async function deleteMyAccount(email: string, userId: string, password: string) {
+  if (!cloud) throw Error('请先登录团队账号')
+  const started = await cloud.rpc('begin_account_deletion')
+  if (started.error?.code === 'PGRST202')
+    throw Error('请管理员先在团队项目运行 TeamDesk 0.4.3 升级 SQL。')
+  if (started.error) throw started.error
+  const verified = await cloud.auth.signInWithPassword({ email, password })
+  if (verified.error?.code === 'invalid_credentials') throw Error('当前密码不正确，请重新输入。')
+  if (verified.error) throw verified.error
+  if (verified.data.user?.id !== userId) throw Error('当前账号已切换，请重新确认。')
+  const result = await cloud.rpc('delete_my_account', { confirmation: started.data })
+  if (result.error) throw result.error
+
+  // The database has already removed all server sessions. Also discard the
+  // cached local credentials if the network drops before the logout response.
+  try {
+    await cloud.auth.signOut({ scope: 'local' })
+  } finally {
+    localStorage.removeItem(sessionStorageKey)
+    localStorage.removeItem(sessionStorageKey + '-user')
+    localStorage.removeItem(sessionStorageKey + '-code-verifier')
+    sessionStorage.setItem('teamdesk:account-deleted', '1')
+    location.reload()
+  }
+}
