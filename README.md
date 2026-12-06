@@ -1,5 +1,11 @@
 # TeamDesk
 
+## 注册邮件验证页
+
+公开页位于 https://eevensleven.github.io/team-desk/ ，从分支 `gh-pages` 的根目录发布。源文件在 `web/verify/`。启用前先直接打开网址，确认显示「验证注册邮箱」。然后在 Supabase 的 Authentication → Emails → Templates → Confirm sign up 中，将邮件正文替换为 `supabase/templates/confirm-signup.html` 并保存。配置对之后发出的注册邮件生效，已有 0.4.3 安装包也可使用。无需运行 SQL、更改 Site URL 或改动找回密码模板。若邮件服务启用了点击追踪，请关闭针对验证链接的改写，以保留链接片段。
+
+页面从邮件链接片段读取一次性注册验证信息，清除地址栏参数后直接与 TeamDesk 项目的 Auth 服务核实结果。成功页提示回 App 使用密码登录。可用团队测试邮箱从注册到桌面登录验证真实投递流程。回退时恢复之前的 Confirm sign up 邮件正文即可。
+
 ## 0.4.3 自助注销账号
 
 已使用 0.4.2 的团队，由一位管理员在 Supabase SQL Editor 运行一次 `supabase/migrations/202612060001_account_deletion.sql`（交付文件为 `TeamDesk-0.4.3-升级.sql`），再覆盖安装新版。首次建库按 migrations 文件名顺序执行。升级本身不会注销任何账号。
