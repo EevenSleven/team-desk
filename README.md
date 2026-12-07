@@ -2,7 +2,13 @@
 
 ## 注册邮件验证页
 
-公开页位于 https://eevensleven.github.io/team-desk/ ，从分支 `gh-pages` 的根目录发布。源文件在 `web/verify/`。启用前先直接打开网址，确认显示「验证注册邮箱」。然后在 Supabase 的 Authentication → Emails → Templates → Confirm sign up 中，将邮件正文替换为 `supabase/templates/confirm-signup.html` 并保存。配置对之后发出的注册邮件生效，已有 0.4.3 安装包也可使用。无需运行 SQL、更改 Site URL 或改动找回密码模板。若邮件服务启用了点击追踪，请关闭针对验证链接的改写，以保留链接片段。
+公开页位于 https://eevensleven.github.io/team-desk/ ，从分支 `gh-pages` 的根目录发布。源文件在 `web/verify/`。启用前先直接打开网址，确认显示「验证注册邮箱」。
+
+如果模板页显示 **Set up SMTP**，先由管理员为项目接入发信服务。2026 年 6 月 3 日起创建的免费项目使用默认发信服务时只能使用默认邮件模板。点击 **Set up SMTP**，按发信服务商提供的信息填写发件邮箱、发件名称、SMTP 主机、端口、用户名和密码，保存后再返回模板页。SMTP 密码仅填写在 Supabase 后台。[Supabase 官方变更说明](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)
+
+只有域名也可以使用 Resend 发信。在 Resend 添加专用子域名（例如 `notify.example.com`），将它给出的发信 DNS 记录添加到自己的域名解析服务。域名验证通过后，创建限定该域名的 Sending access 密钥。Supabase 的 SMTP 主机填 `smtp.resend.com`，端口填 `465`，用户名填 `resend`，密码填这把密钥。发件邮箱可填已验证子域名下的地址，例如 `no-reply@notify.example.com`。[Resend 官方配置说明](https://resend.com/docs/send-with-supabase-smtp)
+
+在 Supabase 的 Authentication → Emails → Templates → Confirm sign up 中，将邮件正文替换为 `supabase/templates/confirm-signup.html` 并保存。配置对之后发出的注册邮件生效，已有 0.4.3 安装包也可使用。无需运行 SQL、更改 Site URL 或改动找回密码模板。若邮件服务启用了点击追踪，请关闭针对验证链接的改写，以保留链接片段。
 
 页面从邮件链接片段读取一次性注册验证信息，清除地址栏参数后直接与 TeamDesk 项目的 Auth 服务核实结果。成功页提示回 App 使用密码登录。可用团队测试邮箱从注册到桌面登录验证真实投递流程。回退时恢复之前的 Confirm sign up 邮件正文即可。
 
