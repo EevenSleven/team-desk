@@ -54,11 +54,12 @@ import EmailLogin from './components/EmailLogin.vue'
 import SpaceManagement from './components/SpaceManagement.vue'
 import Workspace from './components/Workspace.vue'
 import Editor from './components/Editor.vue'
-import { themes, theme, setTheme } from './appearance'
+import { illustratedThemes, themes, theme, setTheme } from './appearance'
 import DisplayNameForm from './components/DisplayNameForm.vue'
 import AccountDeletion from './components/AccountDeletion.vue'
 
 const desk = useDesk()
+const boardIllustration = computed(() => illustratedThemes[theme.value])
 const deletionNotice = ref(sessionStorage.getItem('teamdesk:account-deleted') === '1')
 sessionStorage.removeItem('teamdesk:account-deleted')
 watch(
@@ -314,11 +315,16 @@ watch(
         </div>
         <fieldset class="palette">
           <legend>页面配色</legend>
-          <label v-for="(label, value) in themes" :key="value" :class="value">
+          <label
+            v-for="(label, value) in themes"
+            :key="value"
+            :class="[value, { 'illustrated-theme': illustratedThemes[value] }]"
+          >
             <input type="radio" name="theme" :checked="value === theme" @change="setTheme(value)" />
-            <template v-if="value === 'kira'">
-              <span class="kira-caption"
-                ><small>JOJO 第四部特别版</small><strong>{{ label }}</strong></span
+            <template v-if="illustratedThemes[value]">
+              <span class="theme-caption"
+                ><small>{{ illustratedThemes[value]?.edition }}</small
+                ><strong>{{ label }}</strong></span
               >
             </template>
             <template v-else><span class="swatch" aria-hidden="true"></span>{{ label }}</template>
@@ -403,11 +409,11 @@ watch(
         <Workspace /><button class="text" @click="action(logout)">退出账号</button>
       </section>
       <section v-else class="content board-page">
-        <div class="intro">
+        <div class="intro" :class="{ 'illustrated-banner': boardIllustration }">
           <img
-            v-if="theme === 'kira'"
+            v-if="boardIllustration"
             class="board-art"
-            src="./assets/morioh.jpg"
+            :src="boardIllustration.banner"
             alt=""
             width="1560"
             height="520"

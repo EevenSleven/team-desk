@@ -131,11 +131,11 @@ test('紧急灯跟随处理人和状态，减少动态效果时常亮', async ({
   await expect(page.getByLabel('紧急需求', { exact: true })).toBeDisabled()
 })
 
-test('九款配色和特别版可跨启动保存，迷你窗口直接进入空间管理', async ({ page }) => {
+test('配色和吉良吉影主题可跨启动保存，迷你窗口直接进入空间管理', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '设置', exact: true }).click()
   const themes = page.getByRole('radio')
-  await expect(themes).toHaveCount(9)
+  await expect(themes).toHaveCount(10)
   for (const name of ['赤陶', '琥珀金', '山茶粉', '孔雀青', '石墨灰', '吉良吉影']) {
     const choice = page.getByRole('radio', { name: new RegExp(name) })
     await choice.check()
@@ -179,4 +179,31 @@ test('九款配色和特别版可跨启动保存，迷你窗口直接进入空�
   await expect(page.getByText('本机体验空间没有团队邀请码。', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: '返回工作台' }).click()
   await expect(page.getByRole('heading', { name: '团队需求池' })).toBeVisible()
+})
+
+test('天气预报特别版离线显示，完整和迷你窗口共用同一张横幅', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const choice = page.getByRole('radio', { name: /JOJO 第六部特别版.*天气预报/ })
+  await choice.check()
+  await expect(choice).toBeChecked()
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'weather')
+  const art = page.locator('.board-art')
+  await expect(art).toHaveAttribute('src', /weather-report/)
+  await art.evaluate((img: HTMLImageElement) => img.decode())
+  for (const width of [1100, 410, 360]) {
+    await page.setViewportSize({ width, height: 600 })
+    const banner = (await art.boundingBox())!
+    expect(banner.width / banner.height).toBeCloseTo(3, 1)
+    const heading = (await page.getByRole('heading', { name: '团队需求池' }).boundingBox())!
+    expect(heading.y).toBeGreaterThanOrEqual(banner.y)
+    expect(heading.y + heading.height).toBeLessThanOrEqual(banner.y + banner.height)
+    const second = (await page.locator('.group').nth(1).boundingBox())!
+    if (width <= 410) expect(second.y + second.height).toBeLessThanOrEqual(600)
+  }
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await page.getByRole('radio', { name: '鼠尾草绿' }).check()
+  await page.getByRole('button', { name: '返回工作台' }).click()
+  await expect(art).toHaveCount(0)
 })

@@ -1,5 +1,9 @@
 # TeamDesk
 
+## 0.4.4 天气预报特别版
+
+在「设置 → 页面配色」选择「天气预报 · 风暴之眼」。完整窗口和迷你窗口使用随安装包提供的角色插画，主题选择保存在当前设备。从 0.4.3 升级只需覆盖安装。角色参考[《石之海》动画官网](https://jojo-portal.com/anime/so/character/05/)。
+
 ## 注册邮件验证页
 
 公开页位于 https://eevensleven.github.io/team-desk/ ，从分支 `gh-pages` 的根目录发布。源文件在 `web/verify/`。启用前先直接打开网址，确认显示「验证注册邮箱」。

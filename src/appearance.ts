@@ -1,4 +1,6 @@
 import { ref } from 'vue'
+import morioh from './assets/morioh.jpg'
+import weatherReport from './assets/weather-report.jpg'
 
 export const themes = {
   sage: '鼠尾草绿',
@@ -10,8 +12,13 @@ export const themes = {
   teal: '孔雀青',
   slate: '石墨灰',
   kira: '吉良吉影 · 静谧杜王町',
+  weather: '天气预报 · 风暴之眼',
 } as const
 export type Theme = keyof typeof themes
+export const illustratedThemes: Partial<Record<Theme, { edition: string; banner: string }>> = {
+  kira: { edition: 'JOJO 第四部特别版', banner: morioh },
+  weather: { edition: 'JOJO 第六部特别版', banner: weatherReport },
+}
 const key = 'teamdesk:theme'
 const stored = localStorage.getItem(key)
 export const theme = ref<Theme>(

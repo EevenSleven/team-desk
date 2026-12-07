@@ -121,6 +121,18 @@
   --focus: #9d7540;
   --muted: #715f6f;
 }
+:root[data-theme='weather'] {
+  --ink: #1c3048;
+  --canvas: #f5f8fc;
+  --sidebar: #e6eef7;
+  --surface: #edf3f9;
+  --edge: #cbd8e7;
+  --selected: #d4e3f2;
+  --accent: #344c78;
+  --strong-accent: #243b62;
+  --focus: #4e718d;
+  --muted: #506178;
+}
 * {
   box-sizing: border-box;
 }
@@ -753,6 +765,10 @@ textarea {
   .toolbar .group-label {
     display: none;
   }
+  .board-tools {
+    flex: 1 1 0;
+    justify-content: flex-end;
+  }
   .board-tools .search {
     min-width: 0;
   }
@@ -780,8 +796,10 @@ textarea {
     font-size: 12px;
   }
   .toolbar {
-    margin: 15px 0 10px;
-    padding-top: 12px;
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin: 10px 0 8px;
+    padding-top: 8px;
   }
   .gate {
     margin: 18px 10px;
@@ -911,7 +929,7 @@ label.privacy-choice input {
 .palette .theme-check {
   margin-left: auto;
 }
-.palette .kira {
+.palette .illustrated-theme {
   isolation: isolate;
   width: 100%;
   min-height: 90px;
@@ -921,12 +939,14 @@ label.privacy-choice input {
   background: #47304a;
   overflow: hidden;
 }
-.palette .kira::before {
+.palette .illustrated-theme::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
   pointer-events: none;
+}
+.palette .kira::before {
   background:
     linear-gradient(90deg, #37293f 8%, #412d47eb 31%, transparent 64%),
     url('./assets/morioh.jpg') right 35% / auto max(100%, 18vw) no-repeat,
@@ -936,20 +956,20 @@ label.privacy-choice input {
   border-color: #ab844a;
   box-shadow: 0 0 0 1px #5c365f;
 }
-.kira-caption {
+.theme-caption {
   display: grid;
   gap: 4px;
 }
-.kira-caption small {
+.theme-caption small {
   color: #edd8aa;
   font-size: 11px;
   letter-spacing: 0.08em;
 }
-.kira-caption strong {
+.theme-caption strong {
   font-size: 18px;
   font-family: Georgia, 'Songti SC', 'SimSun', serif;
 }
-.palette .kira .theme-check {
+.palette .illustrated-theme .theme-check {
   align-self: flex-start;
   border-radius: 50%;
   background: #38263c;
@@ -963,7 +983,7 @@ label.privacy-choice input {
   background: #423047;
   color: #f3d99a;
 }
-:root[data-theme='kira'] .board-page .intro {
+.board-page .intro.illustrated-banner {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   isolation: isolate;
@@ -978,7 +998,7 @@ label.privacy-choice input {
   width: 100%;
   height: auto;
 }
-:root[data-theme='kira'] .board-heading {
+.illustrated-banner .board-heading {
   grid-area: 1 / 1;
   z-index: 1;
   align-self: stretch;
@@ -1000,6 +1020,52 @@ label.privacy-choice input {
 :root[data-theme='kira'] nav button.selected,
 :root[data-theme='kira'] .side-aux button.selected {
   box-shadow: inset 3px 0 #a28549;
+}
+.palette .weather,
+.palette .weather:has(:checked) {
+  color: #182d48;
+  background: #eaf4fa;
+}
+.palette .weather::before {
+  background:
+    linear-gradient(90deg, #e7f3fa 4%, #e9f3fad6 38%, transparent 72%),
+    url('./assets/weather-report.jpg') right center / auto 116% no-repeat;
+}
+.palette .weather:has(:checked) {
+  border-color: #426487;
+}
+.palette .weather .theme-caption small {
+  color: #435c7a;
+}
+.palette .weather .theme-check {
+  color: #fff;
+  background: #314869;
+}
+:root[data-theme='weather'] aside {
+  background:
+    repeating-radial-gradient(ellipse at -55% 7%, transparent 0 29px, #52779b16 30px, transparent 31px),
+    var(--sidebar);
+}
+:root[data-theme='weather'] .mark {
+  color: #e0f5ff;
+  background: #30496d;
+}
+:root[data-theme='weather'] nav button.selected,
+:root[data-theme='weather'] .side-aux button.selected {
+  box-shadow: inset 3px 0 #627fa8;
+}
+:root[data-theme='weather'] .illustrated-banner {
+  color: #152d48;
+  background: #e7f3fa;
+}
+:root[data-theme='weather'] .board-heading {
+  background: linear-gradient(90deg, #eef6fbe6, #eef6fb8a 33%, transparent 55%);
+}
+:root[data-theme='weather'] .board-heading p {
+  color: #364d69;
+}
+:root[data-theme='weather'] .group-head {
+  background: linear-gradient(108deg, #e5eff9, #f1f5fb 68%, #e9eaf5);
 }
 .space-code {
   padding: 16px;
