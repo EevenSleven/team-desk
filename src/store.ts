@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { RealtimeChannel, User } from '@supabase/supabase-js'
 import { cloud, configError } from './cloud'
@@ -89,6 +89,41 @@ export const useDesk = defineStore('desk', () => {
   const loading = ref(true)
   const ready = computed(() => !!active.value && (!cloud || (fresh.value && online.value)))
   const person = computed(() => board.value.members.find((member) => member.user_id === user.value))
+  const orderKey = computed(() =>
+    user.value && active.value ? `teamdesk:member-order:${user.value}:${active.value}` : '',
+  )
+  const savedOrder = ref<string[]>([])
+  function loadMemberOrder() {
+    try {
+      const ids: unknown = JSON.parse(localStorage.getItem(orderKey.value) ?? '[]')
+      savedOrder.value = Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []
+    } catch {
+      savedOrder.value = []
+    }
+  }
+  watch(orderKey, loadMemberOrder, { immediate: true, flush: 'sync' })
+  const orderedMembers = computed(() => {
+    const rank = new Map(savedOrder.value.map((id, index) => [id, index]))
+    rank.set(user.value, -1)
+    const position = (id: string) => rank.get(id) ?? Number.MAX_SAFE_INTEGER
+    return [...board.value.members].sort((a, b) => position(a.user_id) - position(b.user_id))
+  })
+  function moveMember(source: string, target: string) {
+    if (!orderKey.value || source === target || source === user.value || target === user.value)
+      return
+    const ids = orderedMembers.value.map((member) => member.user_id)
+    const from = ids.indexOf(source)
+    const to = ids.indexOf(target)
+    if (from < 0 || to < 0) return
+    ids.splice(from, 1)
+    ids.splice(to, 0, source)
+    try {
+      localStorage.setItem(orderKey.value, JSON.stringify(ids))
+      savedOrder.value = ids
+    } catch {
+      error.value = '本机无法保存成员顺序。请检查设备存储空间后重试。'
+    }
+  }
   const syncLabel = computed(() =>
     !cloud
       ? '本机体验'
@@ -252,6 +287,7 @@ export const useDesk = defineStore('desk', () => {
       }
     }
     const storage = (event: StorageEvent) => {
+      if (event.key === orderKey.value || event.key === null) loadMemberOrder()
       if (!cloud && event.key === demoKey) void refresh()
     }
     window.addEventListener('online', retry)
@@ -433,6 +469,8 @@ export const useDesk = defineStore('desk', () => {
   }
   return {
     board,
+    orderedMembers,
+    moveMember,
     spaces,
     active,
     user,

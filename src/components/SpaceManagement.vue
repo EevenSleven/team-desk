@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { Copy, Check } from 'lucide-vue-next'
 import { cloud } from '../cloud'
 import { message, useDesk } from '../store'
 import { retentionNotice } from '../domain'
+import MemberOrderList from './MemberOrderList.vue'
+import MemberGrip from './MemberGrip.vue'
 
 const props = defineProps<{ space: string }>()
 const desk = useDesk()
@@ -144,7 +146,7 @@ async function run(operation: () => Promise<unknown>, note: string) {
     actionError.value = message(cause)
   }
 }
-const activeMembers = () => desk.board.members.filter((member) => !member.left_at)
+const activeMembers = computed(() => desk.orderedMembers.filter((member) => !member.left_at))
 </script>
 <template>
   <section class="space-code" aria-labelledby="code-title">
@@ -192,24 +194,34 @@ const activeMembers = () => desk.board.members.filter((member) => !member.left_a
     你是空间所有者。请先把所有权移交给其他成员，才能离开。空间不能没有所有者。
   </p>
   <h2 class="members-heading">
-    成员列表 <small>{{ activeMembers().length }} 人</small>
+    成员列表 <small>{{ activeMembers.length }} 人</small>
   </h2>
-  <div v-for="person in activeMembers()" :key="person.user_id" class="member-line">
-    <span class="avatar">{{ person.display_name[0] }}</span>
-    <b>{{ person.display_name }}</b>
-    <small>{{ person.role === 'owner' ? '所有者' : '成员' }}</small>
-    <span
-      v-if="person.user_id !== desk.user && desk.person?.role === 'owner'"
-      class="member-actions"
+  <MemberOrderList @move="desk.moveMember" v-slot="{ target }">
+    <div
+      v-for="person in activeMembers"
+      :key="person.user_id"
+      class="member-line"
+      :data-member-id="person.user_id !== desk.user ? person.user_id : undefined"
+      :class="{ 'order-target': target === person.user_id }"
     >
-      <button type="button" @click="pending = 'transfer:' + person.user_id">
-        把所有权移交给{{ person.display_name }}
-      </button>
-      <button type="button" @click="pending = 'remove:' + person.user_id">
-        移出{{ person.display_name }}
-      </button>
-    </span>
-  </div>
+      <span class="avatar">{{ person.display_name[0] }}</span>
+      <b>{{ person.display_name }}</b>
+      <span v-if="person.user_id === desk.user" class="self">我</span>
+      <MemberGrip v-else :name="person.display_name" />
+      <small>{{ person.role === 'owner' ? '所有者' : '成员' }}</small>
+      <span
+        v-if="person.user_id !== desk.user && desk.person?.role === 'owner'"
+        class="member-actions"
+      >
+        <button type="button" @click="pending = 'transfer:' + person.user_id">
+          把所有权移交给{{ person.display_name }}
+        </button>
+        <button type="button" @click="pending = 'remove:' + person.user_id">
+          移出{{ person.display_name }}
+        </button>
+      </span>
+    </div>
+  </MemberOrderList>
   <div v-if="pending.startsWith('remove:')" class="notice">
     <p>确认移出这位成员？需求会保留。共享邀请码会立即更换，对方不能再用旧码加入。</p>
     <button type="button" @click="pending = ''">取消</button>

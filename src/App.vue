@@ -54,6 +54,8 @@ import EmailLogin from './components/EmailLogin.vue'
 import SpaceManagement from './components/SpaceManagement.vue'
 import Workspace from './components/Workspace.vue'
 import Editor from './components/Editor.vue'
+import MemberOrderList from './components/MemberOrderList.vue'
+import MemberGrip from './components/MemberGrip.vue'
 import { illustratedThemes, themes, theme, setTheme } from './appearance'
 import DisplayNameForm from './components/DisplayNameForm.vue'
 import AccountDeletion from './components/AccountDeletion.vue'
@@ -75,7 +77,7 @@ function resetConnection() {
 }
 const view = ref<View>('all'),
   search = ref(''),
-  grouping = ref<Grouping>('author'),
+  grouping = ref<Grouping>('member'),
   statusFilter = ref<Status | ''>(''),
   assigneeFilter = ref(''),
   urgentOnly = ref(false),
@@ -102,7 +104,7 @@ const rows = computed(() =>
 const groups = computed(() =>
   grouped(
     rows.value,
-    desk.board.members,
+    desk.orderedMembers,
     view.value === 'all' &&
       !search.value.trim() &&
       !statusFilter.value &&
@@ -200,7 +202,7 @@ watch(
     search.value = ''
     page.value = 'board'
     view.value = 'all'
-    grouping.value = 'author'
+    grouping.value = 'member'
     statusFilter.value = ''
     assigneeFilter.value = ''
     urgentOnly.value = false
@@ -431,6 +433,7 @@ watch(
           <div class="filters" :class="{ open: filtersOpen }">
             <label
               >分组<select v-model="grouping" aria-label="分组方式">
+                <option value="member">成员</option>
                 <option value="author">提出人</option>
                 <option value="assignee">处理人</option>
                 <option value="status">状态</option>
@@ -480,8 +483,21 @@ watch(
             </div>
           </div>
         </div>
-        <div class="group-grid">
-          <div class="group" v-for="group in groups" :key="group.key">
+        <MemberOrderList
+          :key="desk.user + ':' + desk.active"
+          class="group-grid"
+          @move="desk.moveMember"
+          v-slot="{ target }"
+        >
+          <div
+            class="group"
+            v-for="group in groups"
+            :key="group.key"
+            :data-member-id="
+              group.user_id && group.user_id !== desk.user ? group.user_id : undefined
+            "
+            :class="{ 'order-target': target && group.user_id === target }"
+          >
             <div class="group-head">
               <span v-if="group.user_id" class="avatar" :class="color(group.user_id)">{{
                 group.title[0]
@@ -490,6 +506,7 @@ watch(
               <span v-if="group.left" class="left-mark">已离开</span>
               <span v-if="group.user_id === desk.user" class="self">我</span
               ><small>{{ group.rows.length }} 项</small>
+              <MemberGrip v-if="group.user_id && group.user_id !== desk.user" :name="group.title" />
             </div>
             <div
               class="group-list"
@@ -519,8 +536,11 @@ watch(
                 ><span class="ticket-text"
                   ><strong>{{ row.title }}</strong
                   ><small
-                    >{{ cardMeta(row) }} · 处理人 · {{ memberName(row.assignee_id)
-                    }}<template v-if="row.description"> ｜ {{ row.description }}</template></small
+                    >{{ cardMeta(row) }} ·
+                    <template v-if="grouping === 'member' && group.user_id !== row.author_id"
+                      >提出人 · {{ memberName(row.author_id) }}</template
+                    ><template v-else>处理人 · {{ memberName(row.assignee_id) }}</template
+                    ><template v-if="row.description"> ｜ {{ row.description }}</template></small
                   ></span
                 ><span
                   v-if="row.is_private"
@@ -533,7 +553,7 @@ watch(
               </button>
             </div>
           </div>
-        </div>
+        </MemberOrderList>
         <div v-if="!groups.length" class="empty">
           <Archive :size="28" />
           <h3>

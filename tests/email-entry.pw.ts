@@ -89,7 +89,11 @@ test('受邀邮箱验证后直接进入团队，下次启动保留登录', async
     if (path === '/rest/v1/rpc/board_snapshot')
       return route.fulfill({
         json: {
-          members: [{ user_id: user.id, display_name: '同事', role: 'member' }],
+          members: [
+            { user_id: 'owner', display_name: '管理员', role: 'owner' },
+            { user_id: 'pal', display_name: '搭档', role: 'member' },
+            { user_id: user.id, display_name: '同事', role: 'member' },
+          ],
           requests: [],
         },
       })
@@ -120,6 +124,12 @@ test('受邀邮箱验证后直接进入团队，下次启动保留登录', async
   await page.reload()
   await expect(page.getByRole('heading', { name: '团队需求池' })).toBeVisible()
   expect(verified).toBe(true)
+  const names = page.locator('.group-head h2')
+  await expect(names).toHaveText(['同事', '管理员', '搭档'])
+  await page
+    .getByRole('button', { name: '调整搭档的位置' })
+    .dragTo(page.getByRole('button', { name: '调整管理员的位置' }))
+  await expect(names).toHaveText(['同事', '搭档', '管理员'])
   await page.getByRole('button', { name: '空间管理', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByLabel('当前空间邀请码')).toHaveValue(code)
@@ -133,6 +143,7 @@ test('受邀邮箱验证后直接进入团队，下次启动保留登录', async
   await dialog.getByLabel('邀请码', { exact: true }).fill('TD-AAAA1111BBBB2222CCCC')
   await dialog.locator('button[type=submit],button.primary').click()
   await expect(page.getByRole('heading', { name: '团队需求池' })).toBeVisible()
+  await expect(names).toHaveText(['同事', '管理员', '搭档'])
   await page.getByRole('button', { name: '空间管理', exact: true }).click()
   await expect(page.getByLabel('当前空间邀请码')).toHaveValue('TD-AAAA1111BBBB2222CCCC')
 })

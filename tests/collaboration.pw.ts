@@ -33,7 +33,7 @@ test('讨论、日期、附件、筛选和成员进出', async ({ page }) => {
   await page.getByRole('button', { name: '关闭', exact: true }).click()
 
   await page.getByLabel('筛选状态').selectOption({ label: '待讨论' })
-  await expect(page.getByRole('button', { name: /确认新版首页文案/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /确认新版首页文案/ })).toHaveCount(2)
   await expect(page.getByRole('button', { name: /整理下周例会/ })).toHaveCount(0)
   await page.getByLabel('筛选状态').selectOption({ label: '全部状态' })
   await page.getByLabel('分组方式').selectOption({ label: '处理人' })

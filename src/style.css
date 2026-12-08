@@ -1247,3 +1247,14 @@ label.privacy-choice input {
       90% 35%;
   }
 }
+
+.member-grip {
+  flex: none;
+  padding: 3px;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+  cursor: grab;
+}
+.member-grip:active { cursor: grabbing; }
+.order-target { outline: 2px solid var(--accent); outline-offset: -2px; }

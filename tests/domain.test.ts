@@ -53,7 +53,9 @@ it('我的按提出或处理取并集，归档单列', () => {
 })
 it('按提出人账号分组，搜索包含描述', () => {
   expect(
-    grouped(visible(rows, 'all', 'me', '例会'), members).map((group) => group.rows.length),
+    grouped(visible(rows, 'all', 'me', '例会'), members, false, 'author').map(
+      (group) => group.rows.length,
+    ),
   ).toEqual([1, 2])
   expect(visible(rows, 'all', 'me', '无匹配')).toHaveLength(0)
   expect(grouped([row], members, true).map((group) => group.rows.length)).toEqual([1, 0])
@@ -169,4 +171,26 @@ it('解析重置链接，并在发信失败时说明邮件没有发出', () => {
   expect(
     recoveryMailError({ code: 'over_email_send_rate_limit', message: 'rate limit' }),
   ).toContain('频繁')
+})
+
+it('成员清单以账号取提出与指派的并集，并在分组前排除第三人的私密需求', () => {
+  const mine = { ...row, assignee_id: 'me' }
+  const shared = { ...rows[1], is_private: true }
+  const unassigned = rows[2]
+  const unrelated = {
+    ...row,
+    id: 'secret',
+    author_id: 'pal',
+    assignee_id: 'third',
+    is_private: true,
+  }
+  const input = [mine, shared, unassigned, unrelated]
+  const list = (viewer: string) =>
+    grouped(visible(input, 'all', viewer), members).map((g) => g.rows)
+  expect(list('me')).toEqual([
+    [mine, shared],
+    [shared, unassigned],
+  ])
+  expect(list('third')).toEqual([[mine], [unassigned, unrelated]])
+  expect(visible(input, 'all', 'me')).toHaveLength(3)
 })

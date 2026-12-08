@@ -21,8 +21,11 @@ test('修改自己的显示名称并保存双人可见需求', async ({ page }) 
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'ocean')
   await expect(page.getByRole('heading', { name: '需求发起人' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /私下讨论/ }).getByLabel('私密需求')).toBeVisible()
-  await page.getByRole('button', { name: /私下讨论/ }).click()
+  await expect(page.getByRole('button', { name: /私下讨论/ }).getByLabel('私密需求')).toHaveCount(2)
+  await page
+    .getByRole('region', { name: '陈予的需求清单' })
+    .getByRole('button', { name: /私下讨论/ })
+    .click()
   await expect(page.getByLabel('仅提出人和当前处理人可见')).toBeChecked()
 })
 test('完整需求生命周期、跨窗口同步与旧版本冲突', async ({ page, context }) => {
@@ -32,11 +35,16 @@ test('完整需求生命周期、跨窗口同步与旧版本冲突', async ({ pa
   await page.getByLabel('需求标题').fill('试用协作清单')
   await page.getByRole('combobox', { name: '处理人', exact: true }).selectOption({ label: '陈予' })
   await page.getByRole('button', { name: '保存需求' }).click()
-  const entry = page.getByRole('button', { name: /试用协作清单/ })
+  const entry = page
+    .getByRole('region', { name: '林禾的需求清单' })
+    .getByRole('button', { name: /试用协作清单/ })
   await expect(entry).toBeVisible()
   const peer = await context.newPage()
   await peer.goto('/')
-  await peer.getByRole('button', { name: /试用协作清单/ }).click()
+  await peer
+    .getByRole('region', { name: '陈予的需求清单' })
+    .getByRole('button', { name: /试用协作清单/ })
+    .click()
   await entry.click()
   await page.getByRole('combobox', { name: '状态', exact: true }).selectOption('done')
   await page.getByRole('button', { name: '保存需求' }).click()
@@ -44,7 +52,11 @@ test('完整需求生命周期、跨窗口同步与旧版本冲突', async ({ pa
   await peer.getByRole('button', { name: '保存需求' }).click()
   await expect(peer.getByRole('alert')).toContainText('其他成员修改或删除')
   await peer.getByRole('button', { name: '关闭', exact: true }).click()
-  await expect(peer.getByRole('button', { name: /试用协作清单/ })).toContainText('已完成')
+  await expect(
+    peer
+      .getByRole('region', { name: '陈予的需求清单' })
+      .getByRole('button', { name: /试用协作清单/ }),
+  ).toContainText('已完成')
   await entry.click()
   await page.getByRole('button', { name: '归档', exact: true }).click()
   await expect(entry).toHaveCount(0)
@@ -52,12 +64,20 @@ test('完整需求生命周期、跨窗口同步与旧版本冲突', async ({ pa
   await entry.click()
   await page.getByRole('button', { name: '移出归档' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(peer.getByRole('button', { name: /试用协作清单/ })).toBeVisible()
+  await expect(
+    peer
+      .getByRole('region', { name: '陈予的需求清单' })
+      .getByRole('button', { name: /试用协作清单/ }),
+  ).toBeVisible()
   await page.reload()
   await entry.click()
   await page.getByRole('button', { name: '删除', exact: true }).click()
   await page.getByRole('button', { name: '确认删除' }).click()
-  await expect(peer.getByRole('button', { name: /试用协作清单/ })).toHaveCount(0)
+  await expect(
+    peer
+      .getByRole('region', { name: '陈予的需求清单' })
+      .getByRole('button', { name: /试用协作清单/ }),
+  ).toHaveCount(0)
 })
 test('小窗口导航和项目连接校验', async ({ page }) => {
   await page.setViewportSize({ width: 410, height: 560 })
@@ -102,7 +122,9 @@ test('紧急灯跟随处理人和状态，减少动态效果时常亮', async ({
   const assignee = page.getByRole('combobox', { name: '处理人', exact: true })
   const status = page.getByRole('combobox', { name: '状态', exact: true })
   const save = page.getByRole('button', { name: '保存需求' })
-  const ticket = page.getByRole('button', { name: /核对报价/ })
+  const ticket = page
+    .getByRole('region', { name: '林禾的需求清单' })
+    .getByRole('button', { name: /核对报价/ })
   const light = ticket.getByRole('img', { name: '指派给我的紧急需求' })
   await assignee.selectOption('chen')
   await save.click()
@@ -127,7 +149,10 @@ test('紧急灯跟随处理人和状态，减少动态效果时常亮', async ({
   await ticket.click()
   await page.getByRole('button', { name: '归档', exact: true }).click()
   await expect(ticket).toHaveCount(0)
-  await page.getByRole('button', { name: /确认新版首页文案/ }).click()
+  await page
+    .getByRole('region', { name: '林禾的需求清单' })
+    .getByRole('button', { name: /确认新版首页文案/ })
+    .click()
   await expect(page.getByLabel('紧急需求', { exact: true })).toBeDisabled()
 })
 
@@ -206,4 +231,51 @@ test('天气预报特别版离线显示，完整和迷你窗口共用同一张�
   await page.getByRole('radio', { name: '鼠尾草绿' }).check()
   await page.getByRole('button', { name: '返回工作台' }).click()
   await expect(art).toHaveCount(0)
+})
+
+test('从处理人清单改派后同步移动，团队数量和未指派需求保持准确', async ({ page }) => {
+  await page.goto('/')
+  const ticket = (person: string) =>
+    page
+      .getByRole('region', { name: person + '的需求清单' })
+      .getByRole('button', { name: /整理下周例会/ })
+  await expect(page.getByLabel('分组方式')).toHaveValue('member')
+  await expect(page.locator('.board-heading')).toContainText('5 项需求')
+  await expect(ticket('林禾')).toBeVisible()
+  await expect(ticket('陈予')).toContainText('提出人 · 林禾')
+  await ticket('陈予').click()
+  const assignee = page.getByRole('combobox', { name: '处理人', exact: true })
+  const save = page.getByRole('button', { name: '保存需求' })
+  await assignee.selectOption('xu')
+  await save.click()
+  await expect(ticket('陈予')).toHaveCount(0)
+  await expect(ticket('徐舟')).toBeVisible()
+  await ticket('林禾').click()
+  await assignee.selectOption({ label: '待指派' })
+  await save.click()
+  await expect(ticket('徐舟')).toHaveCount(0)
+  await expect(ticket('林禾')).toContainText('待指派')
+  await expect(page.locator('.board-heading')).toContainText('5 项需求')
+})
+
+test('工作台和空间管理共享拖动顺序，自己固定第一，重新打开仍然保留', async ({ page }) => {
+  await page.goto('/')
+  const names = page.locator('.group-head h2')
+  const grip = (name: string) => page.getByRole('button', { name: '调整' + name + '的位置' })
+  await expect(names).toHaveText(['林禾', '陈予', '徐舟'])
+  await expect(grip('林禾')).toHaveCount(0)
+  await grip('陈予').dragTo(page.locator('.group').first())
+  await expect(names).toHaveText(['林禾', '陈予', '徐舟'])
+  await grip('徐舟').dragTo(grip('陈予'))
+  await expect(names).toHaveText(['林禾', '徐舟', '陈予'])
+  await page.reload()
+  await expect(names).toHaveText(['林禾', '徐舟', '陈予'])
+  await page.setViewportSize({ width: 410, height: 600 })
+  await page.getByRole('button', { name: '空间管理', exact: true }).click()
+  await expect(page.locator('.member-line b')).toHaveText(['林禾', '徐舟', '陈予'])
+  await grip('陈予').dragTo(grip('徐舟'))
+  await page.getByRole('button', { name: '返回工作台' }).click()
+  await expect(names).toHaveText(['林禾', '陈予', '徐舟'])
+  await grip('徐舟').press('ArrowUp')
+  await expect(names).toHaveText(['林禾', '徐舟', '陈予'])
 })

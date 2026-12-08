@@ -9,7 +9,7 @@ export const statusNames = {
 } as const
 export type Status = keyof typeof statusNames
 export type View = 'all' | 'mine' | 'archive'
-export type Grouping = 'author' | 'assignee' | 'status'
+export type Grouping = 'member' | 'author' | 'assignee' | 'status'
 export interface Member {
   user_id: string
   display_name: string
@@ -204,7 +204,7 @@ export function grouped(
   rows: Ticket[],
   members: Member[],
   includeEmpty = false,
-  grouping: Grouping = 'author',
+  grouping: Grouping = 'member',
 ): Group[] {
   if (grouping === 'status') {
     return (Object.keys(statusNames) as Status[])
@@ -215,21 +215,29 @@ export function grouped(
       }))
       .filter((group) => group.rows.length)
   }
-  const field = grouping === 'assignee' ? 'assignee_id' : 'author_id'
+  const buckets = new Map<string, Ticket[]>()
+  const add = (id: string, row: Ticket) => {
+    const bucket = buckets.get(id)
+    if (bucket) bucket.push(row)
+    else buckets.set(id, [row])
+  }
+  for (const row of rows) {
+    if (grouping !== 'assignee') add(row.author_id, row)
+    if (grouping === 'assignee') add(row.assignee_id ?? 'none', row)
+    else if (grouping === 'member' && row.assignee_id && row.assignee_id !== row.author_id)
+      add(row.assignee_id, row)
+  }
   const groups: Group[] = members
-    .filter((member) => !member.left_at || rows.some((row) => row[field] === member.user_id))
     .map((member) => ({
       key: member.user_id,
       title: member.display_name,
       user_id: member.user_id,
       left: !!member.left_at,
-      rows: rows.filter((row) => row[field] === member.user_id),
+      rows: buckets.get(member.user_id) ?? [],
     }))
     .filter((group) => (includeEmpty && !group.left) || group.rows.length)
-  if (grouping === 'assignee') {
-    const unassigned = rows.filter((row) => !row.assignee_id)
-    if (unassigned.length) groups.push({ key: 'none', title: '待指派', rows: unassigned })
-  }
+  const unassigned = buckets.get('none')
+  if (unassigned) groups.push({ key: 'none', title: '待指派', rows: unassigned })
   return groups
 }
 export function validateDraft(draft: Draft) {
