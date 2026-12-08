@@ -26,11 +26,12 @@ export interface Draft {
   is_private: boolean
   title: string
   description: string
-  assignee_id: string | null
+  assignee_ids: string[]
   status: Status
   due_on: string | null
 }
 export interface Ticket extends Draft {
+  released_private_assignment?: boolean
   id: string
   workspace_id: string
   author_id: string
@@ -59,6 +60,7 @@ export interface EventChanges {
   created?: boolean
   status?: FieldChange<Status>
   assignee_id?: FieldChange<string | null>
+  assignee_ids?: FieldChange<string[]>
   due_on?: FieldChange<string | null>
   is_urgent?: FieldChange<boolean>
   is_private?: FieldChange<boolean>
@@ -136,7 +138,7 @@ export function isClosed(status: Status) {
   return status === 'done' || status === 'rejected'
 }
 export function showUrgentLight(row: Ticket, user: string) {
-  return row.is_urgent && row.assignee_id === user && !row.archived && !isClosed(row.status)
+  return row.is_urgent && row.assignee_ids.includes(user) && !row.archived && !isClosed(row.status)
 }
 export function localDate(date = new Date()) {
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -187,14 +189,18 @@ export function visible(
 ) {
   const needle = query.trim().toLocaleLowerCase()
   return requests.filter((row) => {
-    if (row.is_private && row.author_id !== user && row.assignee_id !== user) return false
+    if (row.is_private && row.author_id !== user && !row.assignee_ids.includes(user)) return false
     if (row.archived !== (view === 'archive')) return false
-    if (view === 'mine' && row.author_id !== user && row.assignee_id !== user) return false
+    if (view === 'mine' && row.author_id !== user && !row.assignee_ids.includes(user)) return false
     if (needle && !(row.title + ' ' + row.description).toLocaleLowerCase().includes(needle))
       return false
     if (filters.status && row.status !== filters.status) return false
-    if (filters.assignee === 'none' && row.assignee_id) return false
-    if (filters.assignee && filters.assignee !== 'none' && row.assignee_id !== filters.assignee)
+    if (filters.assignee === 'none' && row.assignee_ids.length) return false
+    if (
+      filters.assignee &&
+      filters.assignee !== 'none' &&
+      !row.assignee_ids.includes(filters.assignee)
+    )
       return false
     if (filters.urgent && !row.is_urgent) return false
     return true
@@ -223,9 +229,11 @@ export function grouped(
   }
   for (const row of rows) {
     if (grouping !== 'assignee') add(row.author_id, row)
-    if (grouping === 'assignee') add(row.assignee_id ?? 'none', row)
-    else if (grouping === 'member' && row.assignee_id && row.assignee_id !== row.author_id)
-      add(row.assignee_id, row)
+    if (grouping === 'author') continue
+    for (const id of row.assignee_ids) {
+      if (grouping === 'assignee' || id !== row.author_id) add(id, row)
+    }
+    if (grouping === 'assignee' && !row.assignee_ids.length) add('none', row)
   }
   const groups: Group[] = members
     .map((member) => ({
@@ -240,14 +248,23 @@ export function grouped(
   if (unassigned) groups.push({ key: 'none', title: '待指派', rows: unassigned })
   return groups
 }
-export function validateDraft(draft: Draft) {
-  if (draft.is_private && !draft.assignee_id) throw Error('请先为私密需求选择处理人')
+export function validateDraft(draft: Draft, original?: Ticket) {
+  const assignee_ids = [...new Set(draft.assignee_ids)]
+  const released =
+    original?.is_private && original.released_private_assignment && !original.assignee_ids.length
+  if (draft.is_private && !assignee_ids.length && !released) throw Error('请先为私密需求选择处理人')
   if (!draft.title.trim() || draft.title.trim().length > 120)
     throw Error('标题应为 1 到 120 个字符')
   if (draft.description.length > 4000) throw Error('描述最多 4000 个字符')
   const due = draft.due_on?.trim() || null
   if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw Error('截止日期格式不正确')
-  return { ...draft, title: draft.title.trim(), description: draft.description.trim(), due_on: due }
+  return {
+    ...draft,
+    assignee_ids,
+    title: draft.title.trim(),
+    description: draft.description.trim(),
+    due_on: due,
+  }
 }
 export function validateComment(body: string) {
   const text = body.trim()
@@ -272,11 +289,17 @@ export function validateAttachment(file: { name: string; size: number; type: str
     throw Error('仅支持图片和常见文档（JPG、PNG、GIF、WEBP、PDF、TXT、Word、Excel、PPT）')
   return { file_name: safeName, content_type: contentType, byte_size: file.size }
 }
+export function sameAssignees(before: string[], after: string[]) {
+  return before.length === after.length && before.every((id) => after.includes(id))
+}
+export function assigneeNames(ids: string[], nameOf: (id: string) => string) {
+  return ids.length ? ids.map(nameOf).join('、') : '待指派'
+}
 export function diffTicket(before: Ticket, after: Draft & { archived: boolean }): EventChanges {
   const changes: EventChanges = {}
   if (before.status !== after.status) changes.status = { from: before.status, to: after.status }
-  if (before.assignee_id !== after.assignee_id)
-    changes.assignee_id = { from: before.assignee_id, to: after.assignee_id }
+  if (!sameAssignees(before.assignee_ids, after.assignee_ids))
+    changes.assignee_ids = { from: before.assignee_ids, to: after.assignee_ids }
   if ((before.due_on ?? null) !== (after.due_on ?? null))
     changes.due_on = { from: before.due_on, to: after.due_on }
   if (before.is_urgent !== after.is_urgent)
@@ -295,7 +318,9 @@ export function describeEvent(event: HistoryEvent, nameOf: (id: string | null) =
   if (changes.created) return '提出了这条需求'
   const parts: string[] = []
   if (changes.status?.to) parts.push(`状态改为${statusNames[changes.status.to]}`)
-  if (changes.assignee_id) parts.push(`处理人改为${nameOf(changes.assignee_id.to ?? null)}`)
+  if (changes.assignee_ids)
+    parts.push(`处理人改为${assigneeNames(changes.assignee_ids.to ?? [], nameOf)}`)
+  else if (changes.assignee_id) parts.push(`处理人改为${nameOf(changes.assignee_id.to ?? null)}`)
   if (changes.due_on)
     parts.push(changes.due_on.to ? `截止日期改为${formatDay(changes.due_on.to)}` : '清除了截止日期')
   if (changes.is_urgent) parts.push(changes.is_urgent.to ? '标为紧急' : '取消紧急')
@@ -310,17 +335,17 @@ export function attention(previous: Ticket | undefined, next: Ticket, userId: st
   if (!userId || next.updated_by === userId) return false
   if (!previous) return true
   if (previous.status !== next.status) return true
-  if (previous.assignee_id !== next.assignee_id && next.assignee_id === userId) return true
-  const urgentForMe = (row: Ticket) => row.is_urgent && row.assignee_id === userId
+  if (!previous.assignee_ids.includes(userId) && next.assignee_ids.includes(userId)) return true
+  const urgentForMe = (row: Ticket) => row.is_urgent && row.assignee_ids.includes(userId)
   return (urgentForMe(previous) || urgentForMe(next)) && previous.version !== next.version
 }
 export function attentionSummary(previous: Ticket | undefined, next: Ticket, userId: string) {
   if (next.is_private) return '一条团队需求有更新'
   if (!previous) return `新需求 · ${next.title}`
-  if (previous.assignee_id !== next.assignee_id && next.assignee_id === userId)
+  if (!previous.assignee_ids.includes(userId) && next.assignee_ids.includes(userId))
     return `指派给你 · ${next.title}`
   if (
-    next.assignee_id === userId &&
+    next.assignee_ids.includes(userId) &&
     (previous.is_urgent || next.is_urgent) &&
     previous.version !== next.version
   )
@@ -345,6 +370,9 @@ export function normalizeBoard(board: Board): Board {
   for (const member of board.members) member.left_at ??= null
   const seen = new Set(board.events.map((event) => event.request_id))
   for (const row of board.requests) {
+    // Snapshots and local demo boards saved before 0.5.0 contain a single UUID.
+    const legacy = row as Ticket & { assignee_id?: string | null }
+    row.assignee_ids ??= legacy.assignee_id ? [legacy.assignee_id] : []
     row.is_urgent ??= false
     row.is_private ??= false
     row.due_on ??= null

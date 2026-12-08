@@ -1330,3 +1330,43 @@ label.privacy-choice input {
 }
 .member-grip:active { cursor: grabbing; }
 .order-target { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.assignees {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+}
+.assignees legend {
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.assignee-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 10rem;
+  overflow: auto;
+  padding: 5px 2px;
+}
+.assignee-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.assignee-choices label:has(:checked) {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+.assignee-choices input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}

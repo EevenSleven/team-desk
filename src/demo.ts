@@ -2,6 +2,7 @@ import {
   conflict,
   diffTicket,
   isClosed,
+  sameAssignees,
   normalizeBoard,
   ownerLeaveMessage,
   validateComment,
@@ -45,7 +46,7 @@ function seed(): Board {
       due_on: null,
       workspace_id: demoSpace.id,
       author_id: ids[author],
-      assignee_id: ids[assignee],
+      assignee_ids: [ids[assignee]],
       updated_by: ids[author],
       version: 1,
       created_at: new Date(Date.now() - 86400000 * (index + 2)).toISOString(),
@@ -115,14 +116,18 @@ export async function writeDemo(draft: Draft | null, original?: Ticket, archived
   await mutateDemo((board) => {
     const current = board.requests.find((row) => row.id === original?.id)
     if (original && current?.version !== original.version) throw Error(conflict)
-    if (current?.is_private && current.author_id !== demoUser && current.assignee_id !== demoUser)
+    if (
+      current?.is_private &&
+      current.author_id !== demoUser &&
+      !current.assignee_ids.includes(demoUser)
+    )
       throw Error('没有查看权限')
     if (
       draft &&
       current &&
       current.author_id !== demoUser &&
       (!!current.is_private !== draft.is_private ||
-        (current.is_private && current.assignee_id !== draft.assignee_id))
+        (current.is_private && !sameAssignees(current.assignee_ids, draft.assignee_ids)))
     )
       throw Error('只有提出人能修改可见范围或改派私密需求')
     if (
@@ -132,6 +137,16 @@ export async function writeDemo(draft: Draft | null, original?: Ticket, archived
       board.members.find((member) => member.user_id === demoUser)?.role !== 'owner'
     )
       throw Error('没有删除权限')
+    if (
+      draft &&
+      draft.assignee_ids.some((id) => {
+        if (current?.assignee_ids.includes(id)) return false
+        return !board.members.some(
+          (member) => member.user_id === id && !member.left_at && !member.deleted_at,
+        )
+      })
+    )
+      throw Error('有处理人已不可指派，请重新选择')
     if (draft && current && current.author_id !== demoUser && draft.is_urgent !== current.is_urgent)
       throw Error('只有提出人能修改紧急标记')
     if (draft && current && current.author_id !== demoUser && draft.due_on !== current.due_on)
@@ -172,7 +187,10 @@ export function commentDemo(requestId: string, body: string) {
   const text = validateComment(body)
   return mutateDemo((board) => {
     const row = board.requests.find((item) => item.id === requestId)
-    if (!row || (row.is_private && row.author_id !== demoUser && row.assignee_id !== demoUser))
+    if (
+      !row ||
+      (row.is_private && row.author_id !== demoUser && !row.assignee_ids.includes(demoUser))
+    )
       throw Error('无权查看或评论这条需求')
     const person = me(board)
     const comment: Comment = {
@@ -193,7 +211,10 @@ export function attachDemo(
 ) {
   return mutateDemo((board) => {
     const row = board.requests.find((item) => item.id === requestId)
-    if (!row || (row.is_private && row.author_id !== demoUser && row.assignee_id !== demoUser))
+    if (
+      !row ||
+      (row.is_private && row.author_id !== demoUser && !row.assignee_ids.includes(demoUser))
+    )
       throw Error('无权查看或添加这条需求的附件')
     const person = me(board)
     const attachment: Attachment = {

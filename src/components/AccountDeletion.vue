@@ -43,7 +43,7 @@ async function submit() {
   <form v-if="opened" @submit.prevent="submit" aria-label="注销账号确认">
     <p>将永久注销 {{ email }} 并退出所有工作空间。空间所有者须先在「空间管理」移交所有权。</p>
     <p>
-      团队保留需求、讨论和附件，署名改为「已注销成员」。未完成需求的处理人改为「待指派」，私密需求继续保持私密。
+      团队保留需求、讨论和附件，署名改为「已注销成员」。未完成需求会从你的清单移除。其他处理人继续负责，没有剩余处理人时显示「待指派」，私密需求继续保持私密。
     </p>
     <PasswordField v-model="password" label="当前密码" autocomplete="current-password" />
     <label class="privacy-choice"

@@ -30,6 +30,7 @@ import {
   cardMeta,
   isOverdue,
   personName,
+  assigneeNames,
   type Grouping,
   type Status,
   type View,
@@ -539,7 +540,7 @@ watch(
                     >{{ cardMeta(row) }} ·
                     <template v-if="grouping === 'member' && group.user_id !== row.author_id"
                       >提出人 · {{ memberName(row.author_id) }}</template
-                    ><template v-else>处理人 · {{ memberName(row.assignee_id) }}</template
+                    ><template v-else>处理人 · {{ assigneeNames(row.assignee_ids, memberName) }}</template
                     ><template v-if="row.description"> ｜ {{ row.description }}</template></small
                   ></span
                 ><span

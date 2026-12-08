@@ -77,13 +77,14 @@ try {
   const row = checked(
     await owner.client
       .from('requests')
-      .insert({ workspace_id: space, title: '集成验证', assignee_id: peer.id })
+      .insert({ workspace_id: space, title: '集成验证', assignee_ids: [owner.id, peer.id], is_private: true })
       .select()
       .single(),
   )
   await bounded(change, '收到另一账号的变更')
   const snapshot = checked(await peer.client.rpc('board_snapshot', { space }))
   assert.equal(snapshot.requests[0].id, row.id)
+  assert.deepEqual(snapshot.requests[0].assignee_ids, [owner.id, peer.id])
   checked(
     await peer.client
       .from('requests')

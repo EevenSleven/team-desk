@@ -25,7 +25,7 @@ const draft = reactive<Draft>({
   title: row?.title ?? '',
   description: row?.description ?? '',
   status: row?.status ?? 'todo',
-  assignee_id: row?.assignee_id ?? null,
+  assignee_ids: [...(row?.assignee_ids ?? [])],
   is_urgent: row?.is_urgent ?? false,
   is_private: row?.is_private ?? false,
   due_on: row?.due_on ?? null,
@@ -34,7 +34,9 @@ const busy = ref(false)
 const removing = ref(false)
 const error = ref('')
 const remark = ref('')
-const activeMembers = computed(() => desk.board.members.filter((member) => !member.left_at))
+const assignmentChoices = computed(() =>
+  desk.orderedMembers.filter((member) => !member.left_at || draft.assignee_ids.includes(member.user_id)),
+)
 const comments = computed(() =>
   desk.board.comments
     .filter((item) => item.request_id === row?.id)
@@ -161,24 +163,21 @@ async function upload(event: Event) {
         </div>
         <small v-if="!draft.due_on">截止日期可以留空。</small>
         <small v-if="overdue" class="overdue-note">已超过截止日期。</small>
-        <div class="field-pair">
-          <label
-            >状态<select v-model="draft.status" :disabled="row?.archived">
-              <option v-for="(name, key) in statusNames" :value="key">{{ name }}</option>
-            </select></label
-          >
-          <label
-            >处理人<select
-              v-model="draft.assignee_id"
-              :disabled="row?.is_private && row.author_id !== desk.user"
-            >
-              <option :value="null">待指派</option>
-              <option v-for="member in activeMembers" :key="member.user_id" :value="member.user_id">
-                {{ member.display_name }}
-              </option>
-            </select></label
-          >
-        </div>
+        <label>状态
+          <select v-model="draft.status" :disabled="row?.archived">
+            <option v-for="(name, key) in statusNames" :value="key">{{ name }}</option>
+          </select>
+        </label>
+        <fieldset class="assignees" :disabled="row?.is_private && row.author_id !== desk.user">
+          <legend>处理人（可多选）</legend>
+          <div class="assignee-choices">
+            <label v-for="member in assignmentChoices" :key="member.user_id">
+              <input type="checkbox" v-model="draft.assignee_ids" :value="member.user_id" />
+              {{ nameOf(member.user_id) }}
+            </label>
+          </div>
+          <small>{{ draft.assignee_ids.length ? '已选 ' + draft.assignee_ids.length + ' 人' : '待指派' }}</small>
+        </fieldset>
         <label class="privacy-choice">
           <input
             type="checkbox"
@@ -196,7 +195,7 @@ async function upload(event: Event) {
           />
           仅提出人和当前处理人可见
         </label>
-        <small v-if="draft.is_private && !draft.assignee_id">请在上方选择处理人。</small>
+        <small v-if="draft.is_private && !draft.assignee_ids.length && !row?.released_private_assignment">请在上方选择处理人。</small>
         <div class="actions">
           <button
             v-if="row && (row.author_id === desk.user || desk.person?.role === 'owner')"

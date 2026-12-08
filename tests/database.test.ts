@@ -53,7 +53,7 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
     await asUser(0)
     space = await scalar("select public.create_workspace('Studio')")
     ticket = await scalar(
-      "insert into public.requests(workspace_id,title) values($1,'First') returning id",
+      "insert into public.requests(workspace_id,title,assignee_id) values($1,'First',auth.uid()) returning id",
       [space],
     )
     await asUser(2)
@@ -112,6 +112,12 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
         'utf8',
       ),
     )
+    await db.exec(
+      await readFile(
+        new URL('../supabase/migrations/202612080001_multiple_assignees.sql', import.meta.url),
+        'utf8',
+      ),
+    )
   }, 30000)
   afterAll(async () => {
     await db?.close()
@@ -133,6 +139,7 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
     expect(prior.requests[0]).toMatchObject({
       id: ticket,
       title: 'First',
+      assignee_ids: [users[0]],
       is_private: false,
       is_urgent: false,
       due_on: null,
@@ -254,6 +261,80 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
         id,
       ]),
     ).rejects.toThrow()
+  })
+  it('shares private requests, comments and files with every assigned member and revokes removed members', async () => {
+    await asUser(0)
+    const team = await scalar("select public.create_workspace('多人协作')")
+    for (const email of ['two@example.test', 'three@example.test'])
+      await db.query('select public.invite_by_email($1,$2)', [team, email])
+    for (const who of [1, 2]) {
+      await asUser(who)
+      await db.query('select public.claim_email_invitations()')
+    }
+    await asUser(0)
+    const id = await scalar(
+      "insert into public.requests(workspace_id,title,assignee_ids,is_private,is_urgent) values($1,'共同审核',$2::uuid[],true,true) returning id",
+      [team, [users[1], users[2], users[1]]],
+    )
+    await db.query('update public.requests set assignee_id=$2 where id=$1', [id, users[1]])
+    await expect(
+      db.query('update public.requests set assignee_id=null where id=$1', [id]),
+    ).rejects.toThrow('多位处理人')
+    const snapshot = async () => scalar('select public.board_snapshot($1)', [team])
+    const fileId = await scalar(
+      "insert into public.request_files(request_id,file_name,content_type,byte_size) values($1,'稿件.txt','text/plain',2) returning id",
+      [id],
+    )
+    const path = team + '/' + id + '/' + fileId
+    await db.query("insert into storage.objects(bucket_id,name) values('request-files',$1)", [path])
+    for (const who of [1, 2]) {
+      await asUser(who)
+      expect((await snapshot()).requests).toMatchObject([
+        { id, assignee_ids: [users[1], users[2]] },
+      ])
+      expect(await scalar('select count(*)::int from storage.objects where name=$1', [path])).toBe(
+        1,
+      )
+      await db.query("insert into public.request_comments(request_id,body) values($1,'已读')", [id])
+      await db.query("update public.requests set status='doing' where id=$1", [id])
+      await expect(
+        db.query('update public.requests set assignee_ids=$1::uuid[] where id=$2', [
+          [users[who]],
+          id,
+        ]),
+      ).rejects.toThrow('只有提出人')
+    }
+    await asUser(0)
+    await expect(
+      db.query(
+        'update public.requests set assignee_ids=array[$1::uuid,gen_random_uuid()] where id=$2',
+        [users[1], id],
+      ),
+    ).rejects.toThrow('已不可指派')
+    await db.query('update public.requests set assignee_ids=$1::uuid[] where id=$2', [
+      [users[1]],
+      id,
+    ])
+    await asUser(2)
+    const hidden = await snapshot()
+    for (const key of ['requests', 'events', 'attachments', 'comments'])
+      expect(hidden[key]).toEqual([])
+    expect(await scalar('select count(*)::int from storage.objects where name=$1', [path])).toBe(0)
+    await asUser(1)
+    const kept = await snapshot()
+    expect(kept.comments).toHaveLength(2)
+    expect(kept.events[0].changes.assignee_ids).toEqual({
+      from: [users[1], users[2]],
+      to: [users[1]],
+    })
+    await asUser(0)
+    await db.query('select public.remove_member($1,$2)', [team, users[2]])
+    await expect(
+      db.query('update public.requests set assignee_ids=$1::uuid[] where id=$2', [
+        users.slice(1),
+        id,
+      ]),
+    ).rejects.toThrow('已不可指派')
   })
   it('binds invitations to a verified email and consumes them once', async () => {
     await asUser(0)
@@ -598,6 +679,10 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
       "insert into public.requests(workspace_id,title,is_private,assignee_id) values($1,'保密',true,$2) returning id",
       [team, target],
     )
+    const joint = await scalar(
+      "insert into public.requests(workspace_id,title,is_private,assignee_ids) values($1,'共同保密',true,$2::uuid[]) returning id",
+      [team, [users[1], target]],
+    )
     const previousCode = (await scalar('select public.workspace_invite_code($1)', [team])).code
     await db.query('select public.invite_by_email($1,$2)', [team, email])
     await db.exec('reset role')
@@ -673,6 +758,12 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
     expect(board.requests.find((r: any) => r.id === secret)).toMatchObject({
       is_private: true,
       assignee_id: null,
+    })
+    expect(board.requests.find((r: any) => r.id === joint)).toMatchObject({
+      assignee_ids: [users[1]],
+      assignee_id: users[1],
+      released_private_assignment: false,
+      is_private: true,
     })
     expect(board.requests.find((r: any) => r.id === closed).assignee_id).toBe(target)
     expect(board.requests.find((r: any) => r.id === other)).toMatchObject({

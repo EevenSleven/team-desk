@@ -153,7 +153,7 @@ export const useDesk = defineStore('desk', () => {
     const ids = new Set(
       next.requests
         .filter(
-          (row) => !row.is_private || row.author_id === demoUser || row.assignee_id === demoUser,
+          (row) => !row.is_private || row.author_id === demoUser || row.assignee_ids.includes(demoUser),
         )
         .map((row) => row.id),
     )
@@ -317,7 +317,7 @@ export const useDesk = defineStore('desk', () => {
   async function save(input: Draft | null, original?: Ticket, archived = false) {
     if (!ready.value || (original && original.workspace_id !== active.value))
       throw Error('请先同步当前空间')
-    const draft = input && validateDraft(input)
+    const draft = input && validateDraft(input, original)
     if (!cloud) await writeDemo(draft, original, archived)
     else {
       const table = cloud.from('requests')
@@ -328,6 +328,8 @@ export const useDesk = defineStore('desk', () => {
             .eq('version', original.version)
         : table.insert({ ...draft, workspace_id: active.value })
       const { data, error: failure } = await query.select('id')
+      if (failure?.code === 'PGRST204' && failure.message.includes('assignee_ids'))
+        throw Error('请先在团队项目运行 0.5.0 多人指派升级 SQL，再保存需求。')
       if (failure?.code === 'PGRST204' && failure.message.includes('is_urgent'))
         throw Error('请先在团队项目运行 0.3.0 升级 SQL，再保存需求。')
       if (failure?.code === 'PGRST204' && failure.message.includes('is_private'))
