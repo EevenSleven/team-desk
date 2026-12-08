@@ -160,7 +160,7 @@ test('配色和吉良吉影主题可跨启动保存，迷你窗口直接进入�
   await page.goto('/')
   await page.getByRole('button', { name: '设置', exact: true }).click()
   const themes = page.getByRole('radio')
-  await expect(themes).toHaveCount(10)
+  await expect(themes).toHaveCount(11)
   for (const name of ['赤陶', '琥珀金', '山茶粉', '孔雀青', '石墨灰', '吉良吉影']) {
     const choice = page.getByRole('radio', { name: new RegExp(name) })
     await choice.check()
@@ -206,32 +206,40 @@ test('配色和吉良吉影主题可跨启动保存，迷你窗口直接进入�
   await expect(page.getByRole('heading', { name: '团队需求池' })).toBeVisible()
 })
 
-test('天气预报特别版离线显示，完整和迷你窗口共用同一张横幅', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: '设置', exact: true }).click()
-  const choice = page.getByRole('radio', { name: /JOJO 第六部特别版.*天气预报/ })
-  await choice.check()
-  await expect(choice).toBeChecked()
-  await page.reload()
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'weather')
-  const art = page.locator('.board-art')
-  await expect(art).toHaveAttribute('src', /weather-report/)
-  await art.evaluate((img: HTMLImageElement) => img.decode())
-  for (const width of [1100, 410, 360]) {
-    await page.setViewportSize({ width, height: 600 })
-    const banner = (await art.boundingBox())!
-    expect(banner.width / banner.height).toBeCloseTo(3, 1)
-    const heading = (await page.getByRole('heading', { name: '团队需求池' }).boundingBox())!
-    expect(heading.y).toBeGreaterThanOrEqual(banner.y)
-    expect(heading.y + heading.height).toBeLessThanOrEqual(banner.y + banner.height)
-    const second = (await page.locator('.group').nth(1).boundingBox())!
-    if (width <= 410) expect(second.y + second.height).toBeLessThanOrEqual(600)
-  }
-  await page.getByRole('button', { name: '设置', exact: true }).click()
-  await page.getByRole('radio', { name: '鼠尾草绿' }).check()
-  await page.getByRole('button', { name: '返回工作台' }).click()
-  await expect(art).toHaveCount(0)
-})
+for (const theme of [
+  { id: 'weather', label: /JOJO 第六部特别版.*天气预报/, asset: /weather-report/ },
+  { id: 'elizabeth', label: /银魂特别版.*伊丽莎白.*腿毛当班/, asset: /elizabeth/ },
+]) {
+  test(theme.id + ' 特别版可保存，完整和迷你窗口显示完整插画', async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    const choice = page.getByRole('radio', { name: theme.label })
+    await choice.check()
+    await expect(choice).toBeChecked()
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme.id)
+    const art = page.locator('.board-art')
+    await expect(art).toHaveAttribute('src', theme.asset)
+    await art.evaluate((img: HTMLImageElement) => img.decode())
+    for (const width of [1100, 410, 360]) {
+      await page.setViewportSize({ width, height: 600 })
+      const banner = (await art.boundingBox())!
+      expect(banner.width / banner.height).toBeCloseTo(3, 1)
+      const frame = (await page.locator('.illustrated-banner').boundingBox())!
+      expect(frame.height).toBeCloseTo(banner.height, 0)
+      expect(frame.width).toBeCloseTo(banner.width, 0)
+      const heading = (await page.getByRole('heading', { name: '团队需求池' }).boundingBox())!
+      expect(heading.y).toBeGreaterThanOrEqual(banner.y)
+      expect(heading.y + heading.height).toBeLessThanOrEqual(banner.y + banner.height)
+      const second = (await page.locator('.group').nth(1).boundingBox())!
+      if (width <= 410) expect(second.y + second.height).toBeLessThanOrEqual(600)
+    }
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    await page.getByRole('radio', { name: '鼠尾草绿' }).check()
+    await page.getByRole('button', { name: '返回工作台' }).click()
+    await expect(art).toHaveCount(0)
+  })
+}
 
 test('从处理人清单改派后同步移动，团队数量和未指派需求保持准确', async ({ page }) => {
   await page.goto('/')

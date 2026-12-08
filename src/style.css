@@ -133,6 +133,19 @@
   --focus: #4e718d;
   --muted: #506178;
 }
+:root[data-theme='elizabeth'] {
+  --ink: #152d40;
+  --canvas: #fafaf6;
+  --sidebar: #f3f2e9;
+  --surface: #f7f6ef;
+  --edge: #cdd1c9;
+  --selected: #ffe59a;
+  --accent: #223d50;
+  --strong-accent: #102a3b;
+  --focus: #4a718a;
+  --muted: #54636a;
+  --beak: #ffd05b;
+}
 * {
   box-sizing: border-box;
 }
@@ -1066,6 +1079,65 @@ label.privacy-choice input {
 }
 :root[data-theme='weather'] .group-head {
   background: linear-gradient(108deg, #e5eff9, #f1f5fb 68%, #e9eaf5);
+}
+.palette .elizabeth,
+.palette .elizabeth:has(:checked) {
+  color: #152d40;
+  background: #faf6ed;
+}
+.palette .elizabeth::before {
+  background:
+    linear-gradient(90deg, #faf6ed 18%, transparent 60%),
+    url('./assets/elizabeth.jpg') right center / auto 100% no-repeat;
+}
+.palette .elizabeth:has(:checked) {
+  border-color: #223d50;
+}
+.palette .elizabeth .theme-caption small {
+  color: #485d69;
+}
+.palette .elizabeth .theme-check {
+  background: #223d50;
+  color: #ffd05b;
+}
+:root[data-theme='elizabeth'] aside {
+  background:
+    linear-gradient(165deg, var(--sidebar) 54%, transparent 100%),
+    radial-gradient(#87959a55 0.8px, transparent 1px) 0 0 / 5px 5px,
+    var(--sidebar);
+}
+:root[data-theme='elizabeth'] .mark,
+:root[data-theme='elizabeth'] .add {
+  color: var(--ink);
+  background: var(--beak);
+  box-shadow: 1px 2px 0 var(--ink);
+}
+:root[data-theme='elizabeth'] .add:hover {
+  background: #ffda79;
+}
+:root[data-theme='elizabeth'] nav button.selected,
+:root[data-theme='elizabeth'] .side-aux button.selected {
+  box-shadow: inset 3px 0 var(--ink);
+}
+:root[data-theme='elizabeth'] .illustrated-banner {
+  color: var(--ink);
+  background: #faf6ed;
+  outline: 1px solid var(--ink);
+  outline-offset: -1px;
+}
+:root[data-theme='elizabeth'] .board-heading {
+  background: transparent;
+}
+:root[data-theme='elizabeth'] .board-heading h1 {
+  text-decoration: underline var(--beak) 0.13em;
+  text-underline-offset: 0.09em;
+}
+:root[data-theme='elizabeth'] .board-heading p {
+  color: #3e505a;
+}
+:root[data-theme='elizabeth'] .group-head {
+  background: #f7f5eb;
+  border-bottom-color: #a2abb0;
 }
 .space-code {
   padding: 16px;
