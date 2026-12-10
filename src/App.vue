@@ -42,6 +42,8 @@ import {
   pinned,
   shortcut,
   launchAtLogin,
+  activityEnabled,
+  toggleActivity,
   notifyEnabled,
   loadDesktop,
   togglePin,
@@ -93,6 +95,9 @@ const tabs = [
   { id: 'mine', label: '我的需求', icon: UserRound },
   { id: 'archive', label: '已归档', icon: Archive },
 ] as const
+const unreadRequests = computed(() => new Set(
+  desk.board.comments.filter((item) => item.unread && item.author_id !== desk.user).map((item) => item.request_id),
+))
 const title = computed(() => tabs.find((tab) => tab.id === view.value)?.label)
 const activeMembers = computed(() => desk.board.members.filter((member) => !member.left_at))
 const rows = computed(() =>
@@ -364,6 +369,12 @@ watch(
             </button>
           </div>
           <div class="setting">
+            <b>活动提示音与后台图标提醒</b>
+            <button :aria-pressed="activityEnabled" @click="toggleActivity">
+              {{ activityEnabled ? '已开启' : '已关闭' }}
+            </button>
+          </div>
+          <div class="setting">
             <b>全局呼出快捷键</b
             ><small>{{
               shortcut ? (isMac ? '⌘ Shift Space' : 'Ctrl Shift Space') : '未注册，使用托盘呼出'
@@ -528,7 +539,11 @@ watch(
                     v-else-if="row.status === 'doing'"
                     :size="15" /><Minus v-else :size="14" /></span
                 ><span
-                  v-if="showUrgentLight(row, desk.user)"
+                  v-if="unreadRequests.has(row.id)"
+                  class="discussion-light" role="img" aria-label="有未读讨论" title="有未读讨论"
+                ></span
+                ><span
+                  v-else-if="showUrgentLight(row, desk.user)"
                   class="urgent-light"
                   role="img"
                   aria-label="指派给我的紧急需求"

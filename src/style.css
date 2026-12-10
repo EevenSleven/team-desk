@@ -1370,3 +1370,13 @@ label.privacy-choice input {
   margin: 0;
   accent-color: var(--accent);
 }
+
+.discussion-light {
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: #26d960;
+  border: 1px solid #138e3e;
+  box-shadow: 0 0 0 2px #c9f5d5, 0 0 5px #41d879;
+}

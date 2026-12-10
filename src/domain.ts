@@ -42,6 +42,8 @@ export interface Ticket extends Draft {
   updated_by: string
 }
 export interface Comment {
+  activity_revision?: number | null
+  unread?: boolean
   id: string
   request_id: string
   workspace_id: string
@@ -69,6 +71,7 @@ export interface EventChanges {
   archived?: FieldChange<boolean>
 }
 export interface HistoryEvent {
+  activity_revision?: number | null
   id: string
   request_id: string
   workspace_id: string
@@ -91,6 +94,7 @@ export interface Attachment {
   data_url?: string
 }
 export interface Board {
+  activity_revision?: number | null
   members: Member[]
   requests: Ticket[]
   comments: Comment[]
@@ -351,6 +355,13 @@ export function attentionSummary(previous: Ticket | undefined, next: Ticket, use
   )
     return `紧急需求有更新 · ${next.title}`
   return `需求更新 · ${next.title}`
+}
+export function newActivityCount(previous: Board, next: Board) {
+  const since = previous.activity_revision
+  if (since == null || next.activity_revision == null || next.activity_revision <= since) return 0
+  return next.events.filter((event) => (event.activity_revision ?? 0) > since &&
+    (event.changes.created || event.changes.status)).length +
+    next.comments.filter((comment) => (comment.activity_revision ?? 0) > since).length
 }
 export function emptyBoard(): Board {
   return {

@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod activity;
+
 use tauri::{menu::MenuBuilder, tray::TrayIconBuilder, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
@@ -26,8 +28,9 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, _, event| {
             if event.state() == ShortcutState::Pressed { reveal(app); }
         }).build())
-        .invoke_handler(tauri::generate_handler![shortcut_ready])
+        .invoke_handler(tauri::generate_handler![shortcut_ready, activity::signal_activity])
         .setup(|app| {
+            activity::setup(app.handle());
             let menu = MenuBuilder::new(app)
                 .text("show", "打开 TeamDesk")
                 .separator()

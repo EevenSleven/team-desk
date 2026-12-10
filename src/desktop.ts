@@ -16,6 +16,15 @@ export const pinned = ref(false)
 export const launchAtLogin = ref(false)
 export const shortcut = ref(false)
 export const notifyEnabled = ref(localStorage.getItem('teamdesk:notify') === 'yes')
+export const activityEnabled = ref(localStorage.getItem('teamdesk:activity') !== 'off')
+export function toggleActivity() {
+  activityEnabled.value = !activityEnabled.value
+  localStorage.setItem('teamdesk:activity', activityEnabled.value ? 'on' : 'off')
+}
+export function signalActivities(count: number) {
+  if (native && activityEnabled.value && count > 0)
+    void invoke('signal_activity', { count }).catch((error) => console.warn('活动提醒失败', error))
+}
 let resizing = false
 let normalSize = new LogicalSize(1100, 760)
 export async function loadDesktop() {

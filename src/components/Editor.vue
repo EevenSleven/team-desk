@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import Sheet from './Sheet.vue'
 import {
   attachmentAccept,
@@ -42,6 +42,64 @@ const comments = computed(() =>
     .filter((item) => item.request_id === row?.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at)),
 )
+const discussion = ref<HTMLElement>()
+const unreadCount = computed(() => comments.value.filter((c) => c.unread && c.author_id !== desk.user).length)
+const readError = ref('')
+let inFlight = false
+let timer: number | undefined
+
+function jumpToUnread() {
+  const first = discussion.value?.querySelector<HTMLElement>('[data-unread-id]')
+  first?.focus({ preventScroll: true })
+  first?.scrollIntoView({ block: 'center' })
+  scheduleRead()
+}
+function scheduleRead() {
+  window.clearTimeout(timer)
+  timer = window.setTimeout(markVisibleComments, 180)
+}
+async function markVisibleComments() {
+  const dialog = discussion.value?.closest('dialog')
+  if (!row || inFlight || !desk.ready || !dialog?.open ||
+      document.visibilityState !== 'visible' || !document.hasFocus()) return
+  const bounds = dialog.getBoundingClientRect()
+  const header = dialog.querySelector('.sheet-head')?.getBoundingClientRect()
+  const top = Math.max(0, bounds.top, header?.bottom ?? 0)
+  const bottom = Math.min(window.innerHeight, bounds.bottom)
+  const seen: string[] = []
+  for (const item of discussion.value!.querySelectorAll<HTMLElement>('[data-unread-id]')) {
+    const box = item.getBoundingClientRect()
+    if (box.height && Math.min(bottom, box.bottom) - Math.max(top, box.top) >= Math.min(24, box.height / 2))
+      seen.push(item.dataset.unreadId!)
+  }
+  if (!seen.length) return
+  inFlight = true
+  try {
+    await desk.readDiscussion(row.id, seen)
+    readError.value = ''
+    // Another comment may have arrived or scrolled into view during this write.
+    if (discussion.value && comments.value.some((c) => c.unread && !seen.includes(c.id))) scheduleRead()
+  } catch (cause) {
+    readError.value = message(cause)
+  } finally {
+    inFlight = false
+  }
+}
+watch([comments, discussion, () => desk.ready], scheduleRead, { flush: 'post' })
+onMounted(() => {
+  document.addEventListener('scroll', scheduleRead, true)
+  document.addEventListener('visibilitychange', scheduleRead)
+  window.addEventListener('focus', scheduleRead)
+  window.addEventListener('resize', scheduleRead)
+  scheduleRead()
+})
+onBeforeUnmount(() => {
+  window.clearTimeout(timer)
+  document.removeEventListener('scroll', scheduleRead, true)
+  document.removeEventListener('visibilitychange', scheduleRead)
+  window.removeEventListener('focus', scheduleRead)
+  window.removeEventListener('resize', scheduleRead)
+})
 const history = computed(() =>
   desk.board.events
     .filter((item) => item.request_id === row?.id)
@@ -132,6 +190,7 @@ async function upload(event: Event) {
       </div>
     </div>
     <template v-else>
+      <button v-if="unreadCount" type="button" @click="jumpToUnread">查看未读讨论（{{ unreadCount }}）</button>
       <form @submit.prevent="submit('save')">
         <label
           >需求标题<input
@@ -251,11 +310,13 @@ async function upload(event: Event) {
           MB。支持图片（JPG、PNG、GIF、WEBP）和常见文档（PDF、TXT、CSV、Word、Excel、PPT）。私密需求的附件只有提出人和当前处理人能看到。</small
         >
       </section>
-      <section v-if="row" class="detail-block" aria-labelledby="comments-title">
+      <section v-if="row" ref="discussion" class="detail-block" aria-labelledby="comments-title">
         <h3 id="comments-title">讨论</h3>
         <p class="hint">备注不会改写上面的描述。只有能看到这条需求的成员能查看和发表。</p>
+        <p v-if="readError" role="alert">同步已读状态失败：{{ readError }} <button @click="scheduleRead">重试</button></p>
         <p v-if="!comments.length" class="hint">还没有备注。</p>
-        <article v-for="item in comments" :key="item.id" class="thread-item">
+        <article v-for="item in comments" :key="item.id" class="thread-item" tabindex="-1"
+          :data-unread-id="item.unread && item.author_id !== desk.user ? item.id : undefined">
           <header>
             <b>{{ item.author_name }}</b><small>{{ formatWhen(item.created_at) }}</small>
           </header>

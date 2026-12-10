@@ -29,6 +29,7 @@ function seed(): Board {
     ['同步团队例会时间', '已发出本月例会时间。', 'done', 0, 0, true],
   ]
   const board: Board = {
+    activity_revision: 0,
     members: people.map((display_name, index) => ({
       display_name,
       user_id: ids[index],
@@ -71,7 +72,11 @@ function seed(): Board {
 }
 export function readDemo(): Board {
   const saved = localStorage.getItem(demoKey)
-  if (saved) return normalizeBoard(JSON.parse(saved))
+  if (saved) {
+    const board = normalizeBoard(JSON.parse(saved))
+    board.activity_revision ??= 0
+    return board
+  }
   const board = seed()
   localStorage.setItem(demoKey, JSON.stringify(board))
   return board
@@ -79,6 +84,7 @@ export function readDemo(): Board {
 async function mutateDemo(change: (board: Board) => void) {
   const write = () => {
     const board = readDemo()
+    board.activity_revision = (board.activity_revision ?? 0) + 1
     change(board)
     localStorage.setItem(demoKey, JSON.stringify(board))
   }
@@ -98,6 +104,7 @@ function pushEvent(
 ) {
   const person = board.members.find((member) => member.user_id === demoUser)
   board.events.unshift({
+    activity_revision: board.activity_revision,
     id: crypto.randomUUID(),
     workspace_id: demoSpace.id,
     actor_id: demoUser,
@@ -194,6 +201,8 @@ export function commentDemo(requestId: string, body: string) {
       throw Error('无权查看或评论这条需求')
     const person = me(board)
     const comment: Comment = {
+      activity_revision: board.activity_revision,
+      unread: false,
       id: crypto.randomUUID(),
       request_id: requestId,
       workspace_id: demoSpace.id,
@@ -203,6 +212,13 @@ export function commentDemo(requestId: string, body: string) {
       created_at: new Date().toISOString(),
     }
     board.comments.push(comment)
+  })
+}
+export function readDiscussionDemo(request: string, seen: string[]) {
+  return mutateDemo((board) => {
+    for (const c of board.comments) {
+      if (c.request_id === request && seen.includes(c.id)) c.unread = false
+    }
   })
 }
 export function attachDemo(

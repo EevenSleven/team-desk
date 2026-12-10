@@ -318,3 +318,38 @@ test('勾选两位同事、重新打开并移除一人，所有清单引用同�
   await entries.first().click()
   await expect(page.getByText('处理人改为陈予', { exact: true })).toBeVisible()
 })
+
+test('绿灯覆盖两处清单的红灯，查看新讨论后恢复', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 600 })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '团队需求池' })).toBeVisible()
+  await page.evaluate(() => {
+    const key = 'teamdesk:demo:v1'
+    const board = JSON.parse(localStorage.getItem(key)!)
+    const row = board.requests.find((item: { id: string }) => item.id === 'sample-2')
+    row.is_urgent = true
+    board.activity_revision = 1
+    board.comments.push({
+      id: 'green-test', workspace_id: row.workspace_id, request_id: row.id, author_id: 'chen',
+      author_name: '陈予', created_at: new Date().toISOString(), body: '请看这一条意见',
+      unread: true, activity_revision: 1,
+    })
+    localStorage.setItem(key, JSON.stringify(board))
+  })
+  await page.reload()
+  const cards = page.getByRole('button', { name: /确认新版首页文案/ })
+  await expect(cards.getByLabel('有未读讨论')).toHaveCount(2)
+  await expect(cards.getByLabel('指派给我的紧急需求')).toHaveCount(0)
+  await cards.first().click()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(cards.getByLabel('有未读讨论')).toHaveCount(2)
+  await cards.first().click()
+  await page.getByRole('button', { name: /查看未读讨论/ }).click()
+  await expect(page.getByText('请看这一条意见')).toBeInViewport()
+  await expect(page.getByRole('button', { name: /查看未读讨论/ })).toHaveCount(0)
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(cards.getByLabel('有未读讨论')).toHaveCount(0)
+  await expect(cards.getByLabel('指派给我的紧急需求')).toHaveCount(2)
+  await page.reload()
+  await expect(cards.getByLabel('指派给我的紧急需求')).toHaveCount(2)
+})

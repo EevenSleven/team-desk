@@ -10,6 +10,7 @@ import {
   demoUser,
   leaveDemo,
   readDemo,
+  readDiscussionDemo,
   removeAttachmentDemo,
   removeMemberDemo,
   renameDemo,
@@ -19,6 +20,7 @@ import {
 import {
   attention,
   attentionSummary,
+  newActivityCount,
   conflict,
   emptyBoard,
   normalizeBoard,
@@ -31,7 +33,7 @@ import {
   type Space,
   type Ticket,
 } from './domain'
-import { announce } from './desktop'
+import { announce, signalActivities } from './desktop'
 
 const leftNotice =
   '你已离开这个空间。你提出和负责的需求都还在，不会被删除。指派给你的需求会保留，并显示为已离开，方便其他成员重新指派。'
@@ -197,7 +199,9 @@ export const useDesk = defineStore('desk', () => {
         fresh.value && notify
           ? next.requests.filter((row) => attention(old.get(row.id), row, user.value))
           : []
+      const activityCount = newActivityCount(board.value, next)
       board.value = next
+      if (activityCount) signalActivities(activityCount)
       fresh.value = true
       if (notable.length === 1)
         announce(attentionSummary(old.get(notable[0].id), notable[0], user.value))
@@ -356,6 +360,16 @@ export const useDesk = defineStore('desk', () => {
     }
     await refresh()
   }
+  async function readDiscussion(requestId: string, seen: string[]) {
+    if (!ready.value || !seen.length) return
+    const scope = epoch
+    if (!cloud) await readDiscussionDemo(requestId, seen)
+    else {
+      const result = await cloud.rpc('read_discussion', { request: requestId, seen })
+      if (result.error) throw result.error
+    }
+    if (scope === epoch) await refresh()
+  }
   async function attach(requestId: string, file: File) {
     if (!ready.value) throw Error('请先同步当前空间')
     const prepared = validateAttachment(file)
@@ -491,6 +505,7 @@ export const useDesk = defineStore('desk', () => {
     refresh,
     save,
     comment,
+    readDiscussion,
     attach,
     download,
     removeFile,

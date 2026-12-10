@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { beforeAll, afterAll, describe, expect, it } from 'vitest'
+import { newActivityCount, emptyBoard, type Board } from '../src/domain'
 import { PGlite } from '@electric-sql/pglite'
 
 const users = [
@@ -118,6 +119,9 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
         'utf8',
       ),
     )
+    await db.exec(await readFile(
+      new URL('../supabase/migrations/202612100001_discussion_alerts.sql', import.meta.url), 'utf8',
+    ))
   }, 30000)
   afterAll(async () => {
     await db?.close()
@@ -335,6 +339,58 @@ describe.sequential('PostgreSQL migrations with isolated Auth fixtures', () => {
         id,
       ]),
     ).rejects.toThrow('已不可指派')
+  })
+  it('counts visible activity once and records only displayed comments for the signed-in reader', async () => {
+    await asUser(0)
+    const team = await scalar("select public.create_workspace('讨论提醒')")
+    for (const email of ['two@example.test', 'three@example.test'])
+      await db.query('select public.invite_by_email($1,$2)', [team, email])
+    for (const who of [1, 2]) {
+      await asUser(who)
+      await db.query('select public.claim_email_invitations()')
+    }
+    const snapshot = async (): Promise<Board> => scalar('select public.board_snapshot($1)', [team])
+    const read = (request: string, seen: string[]) =>
+      db.query('select public.read_discussion($1,$2::uuid[])', [request, seen])
+    await asUser(0)
+    const initial = await snapshot()
+    const id = await scalar(
+      "insert into public.requests(workspace_id,title,assignee_ids,is_private,is_urgent) values($1,'提醒',$2::uuid[],true,true) returning id",
+      [team, [users[1]]],
+    )
+    await db.query("update public.requests set status='doing' where id=$1", [id])
+    await db.query("update public.requests set title='新标题' where id=$1", [id])
+    const comment = (body: string) => scalar('insert into public.request_comments(request_id,body) values($1,$2) returning id', [id, body])
+    const first = await comment('第一条')
+    const second = await comment('第二条')
+    const published = await snapshot()
+    expect(newActivityCount(initial, published)).toBe(4)
+    expect(newActivityCount(emptyBoard(), published)).toBe(0)
+    expect(newActivityCount(published, published)).toBe(0)
+    expect(published.comments.every((c) => !c.unread)).toBe(true)
+    await asUser(2)
+    expect((await snapshot()).comments).toHaveLength(0)
+    expect(newActivityCount(initial, await snapshot())).toBe(0)
+    await read(id, [first, second])
+    await asUser(1)
+    expect((await snapshot()).comments.map((c) => c.unread)).toEqual([true, true])
+    await read(id, [first, first])
+    const partial = await snapshot()
+    expect(partial.comments.find((c) => c.id === first)?.unread).toBe(false)
+    expect(partial.comments.find((c) => c.id === second)?.unread).toBe(true)
+    expect(newActivityCount(published, partial)).toBe(0)
+    expect(partial.requests[0].version).toBe(published.requests[0].version)
+    await read(id, [first])
+    expect((await snapshot()).activity_revision).toBe(partial.activity_revision)
+    await asUser(0)
+    await db.query('update public.requests set assignee_ids=$2::uuid[] where id=$1', [id, users.slice(1)])
+    await asUser(2)
+    expect((await snapshot()).comments.map((c) => c.unread)).toEqual([true, true])
+    await read(id, [second])
+    await asUser(1)
+    expect((await snapshot()).comments.find((c) => c.id === second)?.unread).toBe(true)
+    await read(id, [second])
+    expect((await snapshot()).comments.every((c) => !c.unread)).toBe(true)
   })
   it('binds invitations to a verified email and consumes them once', async () => {
     await asUser(0)
