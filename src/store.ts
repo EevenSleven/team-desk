@@ -91,6 +91,23 @@ export const useDesk = defineStore('desk', () => {
   const loading = ref(true)
   const ready = computed(() => !!active.value && (!cloud || (fresh.value && online.value)))
   const person = computed(() => board.value.members.find((member) => member.user_id === user.value))
+  const lastSpaceKey = computed(() => `teamdesk:last-workspace:${user.value}`)
+  function lastSpace() {
+    try {
+      return localStorage.getItem(lastSpaceKey.value)
+    } catch {
+      return null
+    }
+  }
+  function rememberSpace(id?: string) {
+    if (!cloud || !user.value) return
+    try {
+      if (id) localStorage.setItem(lastSpaceKey.value, id)
+      else localStorage.removeItem(lastSpaceKey.value)
+    } catch {
+      // Storage may be unavailable. Keep the current session usable.
+    }
+  }
   const orderKey = computed(() =>
     user.value && active.value ? `teamdesk:member-order:${user.value}:${active.value}` : '',
   )
@@ -214,9 +231,12 @@ export const useDesk = defineStore('desk', () => {
     }
   }
   async function selectSpace(id: string) {
+    if (!spaces.value.some((space) => space.id === id)) return
     clearBoard()
     leftMessage.value = ''
     active.value = id
+    // Persist the selection before asynchronous requests or a possible app exit.
+    rememberSpace(id)
     const scope = epoch
     if (cloud) {
       channel = cloud
@@ -253,10 +273,14 @@ export const useDesk = defineStore('desk', () => {
     if (failure) throw failure
     spaces.value = data ?? []
     const id =
-      spaces.value.find((space) => space.id === (preferred ?? (active.value || joined)))?.id ??
-      spaces.value[0]?.id
+      [preferred, active.value, lastSpace(), joined].find((candidate) =>
+        spaces.value.some((space) => space.id === candidate),
+      ) ?? spaces.value[0]?.id
     if (id && id !== active.value) await selectSpace(id)
-    if (!id) clearBoard()
+    if (!id) {
+      rememberSpace()
+      clearBoard()
+    }
   }
   async function session(next?: User) {
     if ((next?.id ?? '') === user.value && !loading.value) return
