@@ -114,6 +114,60 @@ test('两张成员清单在窄窗同时可见，完整窗口保持同尺寸', as
   expect(below!.y + below!.height).toBeLessThanOrEqual(600)
 })
 
+test('每位成员可看完前四项，只有超过四项的清单需要独立滚动', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '团队需求池' })).toBeVisible()
+  await page.evaluate(() => {
+    const key = 'teamdesk:demo:v1'
+    const board = JSON.parse(localStorage.getItem(key)!)
+    const sample = board.requests[0]
+    board.requests = [
+      { owner: 'self', count: 4 },
+      { owner: 'chen', count: 8 },
+      { owner: 'xu', count: 2 },
+    ].flatMap(({ owner, count }) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...sample,
+        id: owner + '-' + i,
+        title: '测试需求 ' + (i + 1),
+        author_id: owner,
+        assignee_ids: [owner],
+      })),
+    )
+    localStorage.setItem(key, JSON.stringify(board))
+  })
+
+  for (const [width, height] of [
+    [1100, 760],
+    [410, 600],
+    [360, 600],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page.reload()
+    const lists = page.locator('.group-list')
+    await expect(lists).toHaveCount(3)
+    for (const [index, count] of [4, 8, 2].entries()) {
+      const list = lists.nth(index)
+      const rows = list.locator('.ticket')
+      await expect(rows).toHaveCount(count)
+      const layout = await list.evaluate((el) => {
+        const bounds = el.getBoundingClientRect()
+        const visible = [...el.querySelectorAll('.ticket')].filter((row) => {
+          const { top, bottom } = row.getBoundingClientRect()
+          return top >= bounds.top && bottom <= bounds.bottom
+        })
+        return { visible: visible.length, scrollable: el.scrollHeight > el.clientHeight }
+      })
+      expect(layout).toEqual({ visible: Math.min(count, 4), scrollable: count > 4 })
+      if (index < 2) await expect(rows.nth(3)).toBeInViewport({ ratio: 1 })
+    }
+    const longList = lists.nth(1)
+    await longList.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    await expect(longList.locator('.ticket').last()).toBeInViewport({ ratio: 1 })
+    await expect(lists.first().locator('.ticket').first()).toBeInViewport({ ratio: 1 })
+  }
+})
+
 test('紧急灯跟随处理人和状态，减少动态效果时常亮', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '新建需求' }).click()
