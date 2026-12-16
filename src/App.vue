@@ -38,6 +38,7 @@ import {
 } from './domain'
 import {
   native,
+  appVersion,
   mini,
   pinned,
   shortcut,
@@ -318,7 +319,10 @@ watch(
       <section v-if="desk.loading" class="empty">正在打开工作空间…</section>
       <section v-else-if="page === 'settings'" class="content settings-page">
         <div class="intro">
-          <h1>设置</h1>
+          <div>
+            <h1>设置</h1>
+            <p>当前版本 {{ appVersion }}</p>
+          </div>
           <button @click="page = 'board'">返回工作台</button>
         </div>
         <fieldset class="palette">

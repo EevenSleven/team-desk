@@ -1,3 +1,4 @@
+import { getVersion } from '@tauri-apps/api/app'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import {
   currentMonitor,
@@ -10,7 +11,9 @@ import { fitWindow, miniSize, windowPosition } from './window-layout'
 import * as autostart from '@tauri-apps/plugin-autostart'
 import * as notification from '@tauri-apps/plugin-notification'
 import { ref } from 'vue'
+import { version as buildVersion } from '../src-tauri/tauri.conf.json'
 export const native = isTauri()
+export const appVersion = ref(buildVersion)
 export const mini = ref(false)
 export const pinned = ref(false)
 export const launchAtLogin = ref(false)
@@ -29,6 +32,7 @@ let resizing = false
 let normalSize = new LogicalSize(1100, 760)
 export async function loadDesktop() {
   if (!native) return
+  appVersion.value = await getVersion().catch(() => buildVersion)
   shortcut.value = await invoke<boolean>('shortcut_ready')
   launchAtLogin.value = await autostart.isEnabled()
   pinned.value = await getCurrentWindow().isAlwaysOnTop()

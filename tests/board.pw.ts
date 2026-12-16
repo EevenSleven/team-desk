@@ -1,4 +1,17 @@
 import { test, expect } from '@playwright/test'
+import pkg from '../package.json' with { type: 'json' }
+import { miniSize } from '../src/window-layout'
+
+test('完整窗口和迷你窗口的设置顶部都显示当前版本', async ({ page }) => {
+  await page.goto('/')
+  for (const size of [{ width: 1100, height: 760 }, miniSize, { width: 360, height: 420 }]) {
+    await page.setViewportSize(size)
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    await expect(page.getByText(`当前版本 ${pkg.version}`, { exact: true })).toBeInViewport()
+    await page.getByRole('button', { name: '返回工作台' }).click()
+  }
+})
+
 test('修改自己的显示名称并保存双人可见需求', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: '设置', exact: true }).click()
